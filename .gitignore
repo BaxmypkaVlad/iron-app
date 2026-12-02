@@ -5,3 +5,8 @@ apk-src/build/
 apk-src/dist/
 apk-src/assets/www/
 *.apk
+signed*/
+v10/
+*.idsig
+.signing.env
+release.sh.local

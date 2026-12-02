@@ -1573,13 +1573,21 @@ function notesHtml(text) {
 async function checkUpdate(manual) {
   if (manual) toast('Проверяю обновления…');
   try {
-    const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw new Error(r.status === 404 ? 'Релизов пока нет' : 'GitHub ответил ' + r.status);
-    const j = await r.json();
-    const ver = String(j.tag_name || '').replace(/^v/i, '');
-    const apk = (j.assets || []).find((x) => /\.apk$/i.test(x.name));
+    // основной канал: version.json в ветке dist (там же лежит IRON.apk); запасной — GitHub Releases
     const st = { last: Date.now(), avail: null };
-    if (ver && verCmp(ver, APP_VERSION) > 0 && apk) st.avail = { ver, notes: j.body || '', url: apk.browser_download_url, size: apk.size };
+    let info = null;
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${UPDATE_REPO}/dist/version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); info = { ver: String(j.ver || ''), notes: Array.isArray(j.notes) ? j.notes.map((x) => '- ' + x).join('\n') : (j.notes || ''), url: j.url || `https://github.com/${UPDATE_REPO}/raw/dist/IRON.apk`, size: j.size || 0 }; }
+    } catch {}
+    if (!info) {
+      const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+      if (r.ok) {
+        const j = await r.json(); const apk = (j.assets || []).find((x) => /\.apk$/i.test(x.name));
+        if (apk) info = { ver: String(j.tag_name || '').replace(/^v/i, ''), notes: j.body || '', url: apk.browser_download_url, size: apk.size };
+      } else if (r.status !== 404) throw new Error('GitHub ответил ' + r.status);
+    }
+    if (info && info.ver && verCmp(info.ver, APP_VERSION) > 0) st.avail = info;
     S.set('upd', st);
     if (st.avail) { if (manual) updateModal(); else if ((location.hash || '#/') === '#/') renderHome(); }
     else if (manual) alert(`У тебя последняя версия — ${APP_VERSION}.`);
