@@ -1,0 +1,7 @@
+*.keystore
+*.jks
+signing/
+apk-src/build/
+apk-src/dist/
+apk-src/assets/www/
+*.apk
