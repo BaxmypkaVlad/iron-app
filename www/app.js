@@ -1592,9 +1592,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.16';
+const APP_VERSION = '1.16.1';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.16.1': ['Клавиатура больше не наплывает на вес и повторы: поле само встаёт по центру, таймер и меню прячутся, пока печатаешь', 'При нажатии на поле число сразу выделяется — новое просто вбиваешь поверх', 'Кнопка «Далее» на клавиатуре переходит с веса на повторы, «Готово» закрывает клавиатуру', 'Перед скачиванием обновления приложение перепроверяет, какая версия последняя'],
   '1.16': ['Удалил подход по ошибке — внизу 5 секунд висит «Вернуть»', 'Нажми на записанный подход, чтобы исправить вес или повторы', 'Зажми − или + — значение крутится быстро', 'Экран не гаснет только во время тренировки, в остальное время экономит батарею', 'Журнал ошибок: «Настройки → Журнал ошибок → Скопировать отчёт для Claude»'],
   '1.15.1': ['Обновление скачивается через браузер: автоустановку блокировала защита Google Play, вернул надёжный способ', 'Полоса загрузки внутри приложения убрана вместе с автоустановкой'],
   '1.14': ['Проверка обновлений: «Настройки → Версия и обновления»', 'Окно «Что нового» после обновления', 'Автопроверка раз в день, если есть интернет'],
@@ -1645,68 +1646,20 @@ function updateModal() {
     <div class="faint" style="font-size:13px">Сейчас установлена ${APP_VERSION}${u.size ? ' · размер ' + Math.round(u.size / 1e6) + ' МБ' : ''}</div>
     <div class="lab">Что нового</div><div class="note">${notesHtml(u.notes)}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="installUpdate()">Скачать и установить</button>
-    <div class="faint" style="font-size:12px;margin:8px 2px 0">${canNativeUpd() ? 'Приложение скачает файл и само откроет установку. Все данные сохранятся.' : 'Файл скачается через браузер. Когда загрузка закончится, нажми на уведомление «Открыть» и затем «Обновить». Все данные сохранятся.'}</div>
+    <div class="faint" style="font-size:12px;margin:8px 2px 0">Файл скачается через браузер. Когда загрузка закончится, нажми на уведомление «Открыть» и затем «Обновить». Если Google покажет предупреждение — это из-за того, что приложение не из Маркета: выбери «Всё равно установить». Все данные сохранятся.</div>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Позже</button>`);
 }
-const canNativeUpd = () => !!(window.Android && Android.dlStart && Android.dlStatus && Android.dlInstall);
-function installUpdate() {
-  const u = updState().avail; if (!u) return;
+async function installUpdate() {
+  // перед скачиванием перепроверяем, какая версия последняя (чтобы не тянуть устаревшую ссылку)
+  toast('Проверяю последнюю версию…');
+  try { await checkUpdate(false); } catch {}
+  const u = updState().avail;
+  if (!u) { closeModal(); alert(`У тебя уже последняя версия — ${APP_VERSION}.`); return; }
   // страховка: свежая копия данных в «Загрузки/IRON» перед обновлением
   if (window.Android && Android.saveFileB64) { try { saveFile(`IRON-перед-обновлением-${isoDay()}.json`, 'application/json', backupData(), true); } catch {} }
-  if (!canNativeUpd()) { openUrl(u.url); closeModal(); toast('Скачивание началось — смотри уведомление'); return; }
-  const st = updState();
-  if (st.dl && st.dl.ver === u.ver) { // уже качали эту версию — проверим, не готова ли
-    const s0 = String(Android.dlStatus(String(st.dl.id))).split('|');
-    if (s0[0] === '8') return dlDone(); if (s0[0] === '1' || s0[0] === '2' || s0[0] === '4') return dlModal();
-  }
-  const id = String(Android.dlStart(u.url, `IRON-${u.ver}.apk`));
-  if (!/^\d+$/.test(id)) { alert('Не удалось начать загрузку: ' + id + '\nОткрою ссылку в браузере.'); openUrl(u.url); return; }
-  S.set('upd', { ...updState(), dl: { id, ver: u.ver } });
-  dlModal();
+  openUrl(u.url); closeModal();
+  toast(`Скачиваю ${u.ver} — смотри уведомление`);
 }
-function dlModal() {
-  const u = updState().avail;
-  modal(`<h2>Обновление ${esc(u ? u.ver : '')}</h2>
-    <div class="faint" style="font-size:13px" id="dlTxt">Скачиваю…</div>
-    <div class="dl-bar"><i id="dlFill" style="width:0%"></i></div>
-    <div class="faint" style="font-size:12px;margin:10px 2px 0">Можно свернуть приложение — загрузка продолжится. Данные сохранятся.</div>
-    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="dlCancelView()">Скрыть</button>`);
-  dlPoll();
-}
-function dlCancelView() { clearTimeout(dlPoll._t); closeModal(); }
-function dlPoll() {
-  clearTimeout(dlPoll._t);
-  const st = updState(); if (!st.dl || !$('#dlFill')) return;
-  const [code, got, total] = String(Android.dlStatus(String(st.dl.id))).split('|');
-  const g = +got || 0, t = +total || 0, pct = t > 0 ? Math.min(100, Math.round(g / t * 100)) : 0;
-  if (code === '8') return dlDone();
-  if (code === '16' || code === 'none') {
-    S.set('upd', { ...updState(), dl: null });
-    modal(`<h2>Загрузка не удалась</h2><div class="faint" style="font-size:13px">Проверь интернет и попробуй ещё раз.</div>
-      <div class="gap14"></div><button class="btn btn-primary" onclick="installUpdate()">Повторить</button>
-      <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="openUrl(updState().avail.url);closeModal()">Скачать через браузер</button>`);
-    return;
-  }
-  $('#dlFill').style.width = pct + '%';
-  $('#dlTxt').textContent = code === '4' ? 'Ждёт сеть…' : t > 0 ? `Скачано ${(g / 1e6).toFixed(1)} из ${(t / 1e6).toFixed(1)} МБ · ${pct}%` : 'Скачиваю…';
-  dlPoll._t = setTimeout(dlPoll, 400);
-}
-function dlDone() {
-  const r = String(Android.dlInstall(String(updState().dl.id)));
-  if (r === 'ok') { closeModal(); return; }
-  if (r === 'perm') {
-    dlDone.waiting = true;
-    modal(`<h2>Один раз разреши установку</h2>
-      <div class="faint" style="font-size:14px;line-height:1.5">Android открыл настройки. Включи <b>«Разрешить установку из этого источника»</b> для IRON и вернись назад — установка начнётся сама.</div>
-      <div class="gap14"></div><button class="btn btn-primary" onclick="dlDone()">Я разрешил — установить</button>`);
-    return;
-  }
-  S.set('upd', { ...updState(), dl: null });
-  alert('Не получилось открыть установщик (' + r + '). Открою ссылку в браузере.'); openUrl(updState().avail.url);
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && dlDone.waiting) { dlDone.waiting = false; setTimeout(dlDone, 300); }
-});
 function whatsNew() {
   const prev = S.get('lastVer', null);
   if (prev === APP_VERSION) return;
@@ -1917,6 +1870,36 @@ function backupImport() {
 function modal(html) { $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">${html}</div></div>`; }
 function closeModal() { const m = $('#modal-root'); if (m && m.innerHTML) { m.innerHTML = ''; return true; } return false; }
 
+// ---------- клавиатура: ничего не наплывает на поля ввода ----------
+(() => {
+  let base = window.innerHeight;
+  const focused = () => { const el = document.activeElement; return el && el.matches && el.matches('input, textarea') ? el : null; };
+  const center = (el) => { const box = el.closest('.inputs') || el.closest('.stepper') || el; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const upd = () => {
+    const h = window.innerHeight; if (h > base) base = h;
+    const open = h < base - 120;
+    document.body.classList.toggle('kb', open);
+    const el = focused(); if (open && el) setTimeout(() => center(el), 40);
+  };
+  window.addEventListener('resize', upd);
+  window.addEventListener('orientationchange', () => { base = 0; setTimeout(upd, 400); });
+  document.addEventListener('focusin', (e) => {
+    const el = e.target; if (!el.matches || !el.matches('input, textarea')) return;
+    if (el.matches('.ctl input')) {
+      const all = [...document.querySelectorAll('.ctl input')];
+      el.enterKeyHint = all.indexOf(el) < all.length - 1 ? 'next' : 'done';
+      setTimeout(() => { try { el.select(); } catch {} }, 0); // сразу выделяем число — новое просто вбиваешь поверх
+    }
+    setTimeout(() => { if (document.activeElement === el) center(el); }, 320);
+  });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!focused()) document.body.classList.remove('kb'); }, 150));
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches || !e.target.matches('.ctl input')) return;
+    e.preventDefault();
+    const all = [...document.querySelectorAll('.ctl input')], i = all.indexOf(e.target);
+    if (i >= 0 && i < all.length - 1) all[i + 1].focus(); else e.target.blur();
+  });
+})();
 // ---------- удержание − / + : быстро крутит значение ----------
 document.addEventListener('pointerdown', (e) => {
   const b = e.target.closest && e.target.closest('.ctl button'); if (!b) return;

@@ -294,3 +294,8 @@ input[type=search] { -webkit-appearance: none; }
 .undo-bar span{flex:1}
 .undo-bar button{background:none;border:0;color:var(--accent);font-weight:700;font-size:14px;letter-spacing:.04em;text-transform:uppercase;padding:6px 4px}
 .set .v{cursor:pointer}
+/* открыта клавиатура: прячем всё, что прибито к низу экрана */
+body.kb .nav, body.kb .rest, body.kb .undo-bar, body.kb .wk-foot { display: none !important; }
+body.kb #app { padding-bottom: 24px; }
+body.kb .wk-foot.raised { padding-bottom: 16px; }
+body.kb .modal { max-height: 100%; border-radius: 14px 14px 0 0; }
