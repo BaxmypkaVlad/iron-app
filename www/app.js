@@ -1551,9 +1551,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.14';
+const APP_VERSION = '1.15';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.15': ['Обновление в одно касание: приложение само скачивает новую версию и сразу открывает установку', 'Полоса загрузки с процентами — можно свернуть приложение, загрузка продолжится', 'В первый раз Android попросит разрешить установку из IRON — это один раз'],
   '1.14': ['Проверка обновлений: «Настройки → Версия и обновления»', 'Окно «Что нового» после обновления', 'Автопроверка раз в день, если есть интернет'],
   '1.13.2': ['Настройки и экран упражнения больше не прыгают наверх при переключении'],
   '1.13.1': ['Пресс: одно упражнение за тренировку, 15 вариаций по кругу'],
@@ -1602,21 +1603,73 @@ function updateModal() {
     <div class="faint" style="font-size:13px">Сейчас установлена ${APP_VERSION}${u.size ? ' · размер ' + Math.round(u.size / 1e6) + ' МБ' : ''}</div>
     <div class="lab">Что нового</div><div class="note">${notesHtml(u.notes)}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="installUpdate()">Скачать и установить</button>
-    <div class="faint" style="font-size:12px;margin:8px 2px 0">Файл скачается через браузер. Когда загрузка закончится, нажми на уведомление «Открыть» и затем «Обновить». Все данные сохранятся.</div>
+    <div class="faint" style="font-size:12px;margin:8px 2px 0">${canNativeUpd() ? 'Приложение скачает файл и само откроет установку. Все данные сохранятся.' : 'Файл скачается через браузер. Когда загрузка закончится, нажми на уведомление «Открыть» и затем «Обновить». Все данные сохранятся.'}</div>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Позже</button>`);
 }
+const canNativeUpd = () => !!(window.Android && Android.dlStart && Android.dlStatus && Android.dlInstall);
 function installUpdate() {
   const u = updState().avail; if (!u) return;
   // страховка: свежая копия данных в «Загрузки/IRON» перед обновлением
   if (window.Android && Android.saveFileB64) { try { saveFile(`IRON-перед-обновлением-${isoDay()}.json`, 'application/json', backupData(), true); } catch {} }
-  openUrl(u.url); closeModal();
-  toast('Скачивание началось — смотри уведомление');
+  if (!canNativeUpd()) { openUrl(u.url); closeModal(); toast('Скачивание началось — смотри уведомление'); return; }
+  const st = updState();
+  if (st.dl && st.dl.ver === u.ver) { // уже качали эту версию — проверим, не готова ли
+    const s0 = String(Android.dlStatus(String(st.dl.id))).split('|');
+    if (s0[0] === '8') return dlDone(); if (s0[0] === '1' || s0[0] === '2' || s0[0] === '4') return dlModal();
+  }
+  const id = String(Android.dlStart(u.url, `IRON-${u.ver}.apk`));
+  if (!/^\d+$/.test(id)) { alert('Не удалось начать загрузку: ' + id + '\nОткрою ссылку в браузере.'); openUrl(u.url); return; }
+  S.set('upd', { ...updState(), dl: { id, ver: u.ver } });
+  dlModal();
 }
+function dlModal() {
+  const u = updState().avail;
+  modal(`<h2>Обновление ${esc(u ? u.ver : '')}</h2>
+    <div class="faint" style="font-size:13px" id="dlTxt">Скачиваю…</div>
+    <div class="dl-bar"><i id="dlFill" style="width:0%"></i></div>
+    <div class="faint" style="font-size:12px;margin:10px 2px 0">Можно свернуть приложение — загрузка продолжится. Данные сохранятся.</div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="dlCancelView()">Скрыть</button>`);
+  dlPoll();
+}
+function dlCancelView() { clearTimeout(dlPoll._t); closeModal(); }
+function dlPoll() {
+  clearTimeout(dlPoll._t);
+  const st = updState(); if (!st.dl || !$('#dlFill')) return;
+  const [code, got, total] = String(Android.dlStatus(String(st.dl.id))).split('|');
+  const g = +got || 0, t = +total || 0, pct = t > 0 ? Math.min(100, Math.round(g / t * 100)) : 0;
+  if (code === '8') return dlDone();
+  if (code === '16' || code === 'none') {
+    S.set('upd', { ...updState(), dl: null });
+    modal(`<h2>Загрузка не удалась</h2><div class="faint" style="font-size:13px">Проверь интернет и попробуй ещё раз.</div>
+      <div class="gap14"></div><button class="btn btn-primary" onclick="installUpdate()">Повторить</button>
+      <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="openUrl(updState().avail.url);closeModal()">Скачать через браузер</button>`);
+    return;
+  }
+  $('#dlFill').style.width = pct + '%';
+  $('#dlTxt').textContent = code === '4' ? 'Ждёт сеть…' : t > 0 ? `Скачано ${(g / 1e6).toFixed(1)} из ${(t / 1e6).toFixed(1)} МБ · ${pct}%` : 'Скачиваю…';
+  dlPoll._t = setTimeout(dlPoll, 400);
+}
+function dlDone() {
+  const r = String(Android.dlInstall(String(updState().dl.id)));
+  if (r === 'ok') { closeModal(); return; }
+  if (r === 'perm') {
+    dlDone.waiting = true;
+    modal(`<h2>Один раз разреши установку</h2>
+      <div class="faint" style="font-size:14px;line-height:1.5">Android открыл настройки. Включи <b>«Разрешить установку из этого источника»</b> для IRON и вернись назад — установка начнётся сама.</div>
+      <div class="gap14"></div><button class="btn btn-primary" onclick="dlDone()">Я разрешил — установить</button>`);
+    return;
+  }
+  S.set('upd', { ...updState(), dl: null });
+  alert('Не получилось открыть установщик (' + r + '). Открою ссылку в браузере.'); openUrl(updState().avail.url);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && dlDone.waiting) { dlDone.waiting = false; setTimeout(dlDone, 300); }
+});
 function whatsNew() {
   const prev = S.get('lastVer', null);
   if (prev === APP_VERSION) return;
   S.set('lastVer', APP_VERSION);
-  const st = updState(); if (st.avail && verCmp(st.avail.ver, APP_VERSION) <= 0) S.set('upd', { ...st, avail: null });
+  const st = updState(); if (st.avail && verCmp(st.avail.ver, APP_VERSION) <= 0) S.set('upd', { ...st, avail: null, dl: null });
   if (!prev) return; // первая установка — без окна
   const vers = Object.keys(CHANGELOG).filter((v) => verCmp(v, prev) > 0 && verCmp(v, APP_VERSION) <= 0).sort((a, b) => verCmp(b, a));
   if (!vers.length) return;

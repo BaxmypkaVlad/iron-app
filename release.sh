@@ -15,7 +15,7 @@ NOTES=$(node -e "
 const s=require('fs').readFileSync('www/app.js','utf8');const m=s.match(/const CHANGELOG = (\{[\s\S]*?\n\});/);
 const C=eval('('+m[1]+')');process.stdout.write(JSON.stringify(C['$VER']||[]))")
 SIZE=$(stat -c %s "$D/IRON.apk")
-echo "{\"ver\":\"$VER\",\"notes\":$NOTES,\"url\":\"https://github.com/BaxmypkaVlad/iron-app/raw/dist/IRON.apk\",\"size\":$SIZE}" > "$D/version.json"
+echo "{\"ver\":\"$VER\",\"notes\":$NOTES,\"url\":\"https://raw.githubusercontent.com/BaxmypkaVlad/iron-app/dist/IRON.apk\",\"size\":$SIZE}" > "$D/version.json"
 cd "$D" && git init -q -b dist && git add -A && git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "IRON $VER" \
   && git push -f https://github.com/BaxmypkaVlad/iron-app dist && cat version.json
 cp IRON.apk /mnt/user-data/outputs/IRON-$VER.apk 2>/dev/null || true
