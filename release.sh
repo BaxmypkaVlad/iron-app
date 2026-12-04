@@ -10,7 +10,7 @@ rm -rf apk-src/assets/www && cp -r www apk-src/assets/www
 java -jar ~/tools/apktool.jar b apk-src -o /tmp/IRON-u.apk
 rm -rf /tmp/sig && java -jar ~/tools/signer.jar -a /tmp/IRON-u.apk -o /tmp/sig --ks iron.keystore --ksAlias iron --ksPass "$KS_PASS" --ksKeyPass "$KS_PASS"
 APK=$(ls /tmp/sig/*.apk)
-D=$(mktemp -d); cp "$APK" "$D/IRON-$VER.apk"
+D=$(mktemp -d); cp "$APK" "$D/IRON-$VER.apk"; cp "$APK" "$D/IRON.apk"  # старые ссылки из закэшированных уведомлений тоже ведут на свежую версию
 NOTES=$(node -e "
 const s=require('fs').readFileSync('www/app.js','utf8');const m=s.match(/const CHANGELOG = (\{[\s\S]*?\n\});/);
 const C=eval('('+m[1]+')');process.stdout.write(JSON.stringify(C['$VER']||[]))")
