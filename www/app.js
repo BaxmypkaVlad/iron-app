@@ -16,6 +16,19 @@ const S = {
   del(k) { try { localStorage.removeItem(P + k); } catch {} },
 };
 const $ = (s) => document.querySelector(s);
+
+// ---------- журнал ошибок ----------
+const appVer = () => { try { return APP_VERSION; } catch { return '?'; } };
+function logErr(kind, msg, stack) {
+  try {
+    const L = S.get('errlog', []), m = String(msg || 'неизвестная ошибка').slice(0, 300), last = L[L.length - 1];
+    if (last && last.m === m && Date.now() - last.t < 10000) last.n = (last.n || 1) + 1;
+    else L.push({ t: Date.now(), v: appVer(), h: location.hash || '#/', k: kind, m, s: String(stack || '').split('\n').slice(0, 5).map((x) => x.trim().replace(/file:\/\/\/android_asset\/www\//g, '')).join(' | ').slice(0, 600) });
+    localStorage.setItem(P + 'errlog', JSON.stringify(L.slice(-40)));
+  } catch {}
+}
+window.addEventListener('error', (e) => logErr('error', e.message, (e.error && e.error.stack) || `${e.filename}:${e.lineno}:${e.colno}`));
+window.addEventListener('unhandledrejection', (e) => logErr('promise', (e.reason && e.reason.message) || e.reason, e.reason && e.reason.stack));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : NaN; };
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -283,9 +296,36 @@ function recordSet() {
 }
 function delSet(k) {
   const a = active(); if (!a || a.cur == null) return;
-  if (!confirm('Удалить этот подход?')) return;
-  a.list[a.cur].sets.splice(k, 1);
+  const cur = a.cur, s0 = a.list[cur].sets.splice(k, 1)[0]; if (!s0) return;
   saveActive(a); renderExercise();
+  undoBar(`Подход ${k + 1} удалён (${setStr(s0)})`, () => {
+    const b = active(); if (!b || !b.list[cur]) return;
+    b.list[cur].sets.splice(Math.min(k, b.list[cur].sets.length), 0, s0); saveActive(b);
+    if ((location.hash || '') === '#/w/ex') renderExercise();
+  });
+}
+function undoBar(text, fn) {
+  let el = $('#undoBar');
+  if (!el) { el = document.createElement('div'); el.id = 'undoBar'; el.className = 'undo-bar'; document.body.appendChild(el); }
+  el.innerHTML = `<span>${esc(text)}</span><button>Вернуть</button>`;
+  el.querySelector('button').onclick = () => { clearTimeout(undoBar._t); el.classList.remove('on'); fn(); };
+  el.classList.add('on'); clearTimeout(undoBar._t); undoBar._t = setTimeout(() => el.classList.remove('on'), 5000);
+}
+function editSet(k) {
+  const a = active(); if (!a || a.cur == null) return; const s0 = a.list[a.cur].sets[k]; if (!s0) return; const st = settings();
+  modal(`<h2>Подход ${k + 1}</h2><div class="faint" style="font-size:13px">Исправь, если ошибся при записи.</div><div class="gap14"></div>
+    <div class="inputs">
+      <div class="stepper"><div class="l">Вес, кг</div><div class="ctl"><button onclick="bump('eW',-${st.step})">−</button><input id="eW" type="text" inputmode="decimal" autocomplete="off" value="${+s0.w}"><button onclick="bump('eW',${st.step})">+</button></div></div>
+      <div class="stepper"><div class="l">Повторы</div><div class="ctl"><button onclick="bump('eR',-1)">−</button><input id="eR" type="text" inputmode="numeric" autocomplete="off" value="${s0.r}"><button onclick="bump('eR',1)">+</button></div></div>
+    </div>
+    <div class="gap14"></div><button class="btn btn-primary" onclick="saveSet(${k})">Сохранить</button>
+    <div class="gap8"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="closeModal();delSet(${k})">Удалить подход</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">Отмена</button></div>`);
+}
+function saveSet(k) {
+  const a = active(); if (!a || a.cur == null) return; const s0 = a.list[a.cur].sets[k]; if (!s0) return;
+  const w = num($('#eW').value), r = Math.round(num($('#eR').value));
+  if (!(w >= 0) || !(r > 0)) { toast('Проверь вес и повторы'); return; }
+  s0.w = w; s0.r = r; saveActive(a); closeModal(); renderExercise(); toast('Подход исправлен');
 }
 function compareMsg(name, sets) {
   const cur = maxOf(sets), prev = prevResult(name);
@@ -569,6 +609,7 @@ const view = (html) => {
 
 function route() {
   const h = location.hash || '#/';
+  try { if (window.Android && Android.keepScreen) Android.keepScreen(!!active()); } catch {}
   renderNav();
   if (h === '#/w') return renderOverview();
   if (h === '#/w/warm') return renderWarm();
@@ -952,7 +993,7 @@ function renderExercise() {
   let runMax = Math.max(pr, 0);
   const setsHtml = x.sets.map((s, j) => {
     const isPr = pr > 0 && +s.w > runMax; if (+s.w > runMax) runMax = +s.w;
-    return `<div class="set"><span class="n">№ ${j + 1}</span><span class="v">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
+    return `<div class="set"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
   }).join('');
   const full = k >= st.sets;
   const photo = info.photo;
@@ -982,7 +1023,7 @@ function renderExercise() {
 function bump(id, d) {
   const el = $('#' + id); const v = num(el.value);
   let n = (isFinite(v) ? v : 0) + d; if (n < 0) n = 0;
-  el.value = id === 'inR' ? Math.round(n) : r2(n);
+  el.value = /R$/.test(id) ? Math.round(n) : r2(n);
 }
 function editNote() {
   const a = active(); if (!a || a.cur == null) return;
@@ -1551,9 +1592,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.15.1';
+const APP_VERSION = '1.16';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.16': ['Удалил подход по ошибке — внизу 5 секунд висит «Вернуть»', 'Нажми на записанный подход, чтобы исправить вес или повторы', 'Зажми − или + — значение крутится быстро', 'Экран не гаснет только во время тренировки, в остальное время экономит батарею', 'Журнал ошибок: «Настройки → Журнал ошибок → Скопировать отчёт для Claude»'],
   '1.15.1': ['Обновление скачивается через браузер: автоустановку блокировала защита Google Play, вернул надёжный способ', 'Полоса загрузки внутри приложения убрана вместе с автоустановкой'],
   '1.14': ['Проверка обновлений: «Настройки → Версия и обновления»', 'Окно «Что нового» после обновления', 'Автопроверка раз в день, если есть интернет'],
   '1.13.2': ['Настройки и экран упражнения больше не прыгают наверх при переключении'],
@@ -1713,6 +1755,7 @@ function renderSettings() {
       ${updState().avail ? `<br><b class="acc">Доступна версия ${esc(updState().avail.ver)}</b>` : ''}</div>
     <div class="gap8"></div>${updState().avail ? `<button class="btn btn-primary" onclick="updateModal()">Обновить до ${esc(updState().avail.ver)}</button>` : `<button class="btn btn-dark" onclick="checkUpdate(true)">Проверить обновление</button>`}
     <div class="gap8"></div>${seg('autoUpd', [true, false], (v) => (v ? 'Проверять раз в день' : 'Только вручную'))}
+    <div class="lab">Журнал ошибок</div>${errBoxHtml()}
     <div class="lab">Данные</div>
     <div class="note">Все тренировки и веса хранятся только на этом телефоне, интернет не нужен. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают. Занято ≈ ${Math.round(used / 1024)} КБ.</div>
     <div class="gap8"></div><button class="btn btn-dark" onclick="exportCSV()">Экспорт журнала в Excel</button>
@@ -1722,6 +1765,36 @@ function renderSettings() {
     <div class="gap24"></div><div class="faint center" style="font-size:11px">IRON ${APP_VERSION} · по мотивам fitness_bot</div><div class="gap24"></div>
   </div>`);
 }
+function errBoxHtml() {
+  const L = S.get('errlog', []);
+  if (!L.length) return '<div class="note">Ошибок не было. Если что-то сломается, приложение запишет это сюда.</div>';
+  const last = L[L.length - 1];
+  return `<div class="note">Записано ошибок: <b>${L.length}</b> · последняя ${new Date(last.t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}<br><span class="faint" style="font-size:12px">${esc(last.m)}</span></div>
+    <div class="gap8"></div><button class="btn btn-dark" onclick="copyErrLog()">Скопировать отчёт для Claude</button>
+    <div class="gap8"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="showErrLog()">Показать</button><button class="btn btn-ghost btn-sm" onclick="clearErrLog()">Очистить</button></div>`;
+}
+function errLogText() {
+  const L = S.get('errlog', []);
+  return [`IRON ${APP_VERSION} · отчёт об ошибках · ${new Date().toLocaleString('ru-RU')}`, navigator.userAgent, '']
+    .concat(L.map((e, i) => `#${i + 1} ${new Date(e.t).toLocaleString('ru-RU')} · v${e.v} · экран ${e.h}${e.n > 1 ? ' · ×' + e.n : ''}\n${e.m}${e.s ? '\n  ' + e.s : ''}`)).join('\n');
+}
+function copyErrLog() {
+  const t = errLogText();
+  const fallback = () => {
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch {} ta.remove();
+    if (ok) toast('Отчёт скопирован — вставь его в чат'); else { saveFile(`IRON-ошибки-${isoDay()}.txt`, 'text/plain', t); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast('Отчёт скопирован — вставь его в чат'), fallback); else fallback();
+}
+function showErrLog() {
+  const L = S.get('errlog', []).slice(-10).reverse();
+  modal(`<h2>Журнал ошибок</h2><div class="faint" style="font-size:12px">Последние ${L.length}</div>
+    ${L.map((e) => `<div class="note" style="margin-top:8px;font-size:12px"><b>${new Date(e.t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> · v${esc(e.v)} · ${esc(e.h)}${e.n > 1 ? ' · ×' + e.n : ''}<br>${esc(e.m)}${e.s ? `<div class="faint" style="margin-top:4px;word-break:break-all">${esc(e.s)}</div>` : ''}</div>`).join('')}
+    <div class="gap14"></div><button class="btn btn-primary" onclick="copyErrLog()">Скопировать отчёт</button>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Закрыть</button>`);
+}
+function clearErrLog() { if (!confirm('Очистить журнал ошибок?')) return; S.del('errlog'); renderSettings(); }
 function notifStatus() {
   try { const s = String(Android.notifStatus()); return { n: /n=true/.test(s), e: /e=true/.test(s) }; } catch { return { n: true, e: true }; }
 }
@@ -1844,6 +1917,14 @@ function backupImport() {
 function modal(html) { $('#modal-root').innerHTML = `<div class="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal">${html}</div></div>`; }
 function closeModal() { const m = $('#modal-root'); if (m && m.innerHTML) { m.innerHTML = ''; return true; } return false; }
 
+// ---------- удержание − / + : быстро крутит значение ----------
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest && e.target.closest('.ctl button'); if (!b) return;
+  let rep = null, n = 0;
+  const t0 = setTimeout(() => { rep = setInterval(() => { b.click(); n++; if (n === 12) { clearInterval(rep); rep = setInterval(() => b.click(), 45); } }, 110); }, 400);
+  const stop = () => { clearTimeout(t0); clearInterval(rep); ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.removeEventListener(t, stop)); };
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, stop));
+});
 // ---------- системная кнопка «Назад» (Android) ----------
 window.__androidBack = function () {
   if (closeModal()) return;

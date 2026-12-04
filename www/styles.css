@@ -289,3 +289,8 @@ input[type=search] { -webkit-appearance: none; }
 .upd-bar { background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13px; padding: 11px 16px; text-align: center; cursor: pointer; }
 .dl-bar{height:8px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:14px}
 .dl-bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.undo-bar{position:fixed;left:12px;right:12px;bottom:104px;z-index:60;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:#24252a;border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px;transform:translateY(20px);opacity:0;pointer-events:none;transition:.2s}
+.undo-bar.on{transform:none;opacity:1;pointer-events:auto}
+.undo-bar span{flex:1}
+.undo-bar button{background:none;border:0;color:var(--accent);font-weight:700;font-size:14px;letter-spacing:.04em;text-transform:uppercase;padding:6px 4px}
+.set .v{cursor:pointer}

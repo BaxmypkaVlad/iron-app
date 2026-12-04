@@ -16,11 +16,7 @@
 
     invoke-super {p0, p1}, Landroid/app/Activity;->onCreate(Landroid/os/Bundle;)V
 
-    # экран не гаснет во время тренировки
-    invoke-virtual {p0}, Lcom/iron/tracker/MainActivity;->getWindow()Landroid/view/Window;
-    move-result-object v0
-    const/16 v1, 0x80
-    invoke-virtual {v0, v1}, Landroid/view/Window;->addFlags(I)V
+    # «экран не гаснет» теперь включает JS только на активной тренировке (Bridge.keepScreen)
 
     new-instance v0, Landroid/webkit/WebView;
     invoke-direct {v0, p0}, Landroid/webkit/WebView;-><init>(Landroid/content/Context;)V

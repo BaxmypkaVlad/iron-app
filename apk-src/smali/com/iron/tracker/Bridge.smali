@@ -243,3 +243,14 @@
     return-void
 .end method
 
+
+.method public keepScreen(Z)V
+    .registers 4
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    new-instance v1, Lcom/iron/tracker/KeepRun;
+    invoke-direct {v1, v0, p1}, Lcom/iron/tracker/KeepRun;-><init>(Landroid/app/Activity;Z)V
+    invoke-virtual {v0, v1}, Lcom/iron/tracker/MainActivity;->runOnUiThread(Ljava/lang/Runnable;)V
+    return-void
+.end method
