@@ -163,7 +163,8 @@ function exSessions(name) {
 const maxOf = (sets) => sets.length ? Math.max(...sets.map((s) => +s.w || 0)) : 0;
 const bestSet = (sets) => sets.reduce((b, s) => (!b || +s.w > +b.w || (+s.w === +b.w && +s.r > +b.r)) ? s : b, null);
 const tonnage = (sets) => sets.reduce((t, s) => t + (+s.w || 0) * (+s.r || 0), 0);
-const e1 = (w, r) => (+r <= 1 ? +w : +w * (1 + +r / 30));           // формула Эпли
+const E1_MAXR = 12; // выше 12 повторов формула сильно завышает — считаем как 12
+const e1 = (w, r) => (+r <= 1 ? +w : +w * (1 + Math.min(+r, E1_MAXR) / 30)); // формула Эпли
 const e1Of = (sets) => sets.reduce((m, s) => Math.max(m, e1(s.w, s.r)), 0);
 const prevResult = (name) => { const ss = exSessions(name), n = ss.filter((x) => !x.rec); const src = n.length ? n : ss; return src.length ? src[src.length - 1] : null; };
 const prOf = (name) => exSessions(name).reduce((m, s) => Math.max(m, maxOf(s.sets)), 0);
@@ -1289,11 +1290,59 @@ function renderWorkoutDetail(id) {
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="note">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ Возвращение после перерыва' : 'Восстановительная тренировка'}</span><br>` : ''}Длительность <b>${w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '—'}</b> · выполнено <b>${w.list.filter((x) => x.st === 'done').length} из ${w.list.length}</b>${w.imported ? ' · перенесено из Telegram-бота' : ''}${isSwap(w) ? `<br>Замена: по плану была «${esc(w.plan.name)}»` : ''}</div>
-    <div class="gap14"></div><div class="list">${w.list.map((x) => `<button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}</div>
-      <div class="s">${x.sets.length ? x.sets.map(setStr).join(' · ') : 'пропущено'}${x.from ? ' · вместо «' + esc(x.from) + '»' : ''}</div></div>${(w.records || []).includes(x.name) ? '<span class="chip2 acc">PR</span>' : ''}</button>`).join('')}</div>
+    <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}</div>
+      <div class="s">${x.sets.length ? x.sets.map(setStr).join(' · ') : 'пропущено'}${x.from ? ' · вместо «' + esc(x.from) + '»' : ''}</div></div>${(w.records || []).includes(x.name) ? '<span class="chip2 acc">PR</span>' : ''}</button><button class="hedit" onclick="editHistEx('${w.id}',${xi})" aria-label="Исправить">✎</button></div>`).join('')}</div>
     <div class="gap24"></div>${w.rec ? `<button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}')">Снять отметку «${recName(w)}»</button>`
       : `<div class="btn-row"><button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}','back')">↺ Возвращение</button><button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}','light')">Восстановление</button></div>`}
     <div class="gap8"></div><button class="btn btn-danger btn-sm" onclick="delWorkout('${w.id}')">Удалить тренировку</button><div class="gap24"></div></div>`);
+}
+// ---------- правка подходов в завершённой тренировке ----------
+let _he = null;
+function editHistEx(wid, xi) {
+  const w = hist().find((x) => x.id === wid); if (!w || !w.list[xi]) return;
+  _he = { wid, xi, name: w.list[xi].name, sets: w.list[xi].sets.map((z) => ({ ...z })) };
+  if (!_he.sets.length) _he.sets.push({ w: 0, r: 0 });
+  heRender();
+}
+function heSync() { _he.sets.forEach((z, i) => { const a = $('#hw' + i), b = $('#hr' + i); if (a) z.w = a.value; if (b) z.r = b.value; }); }
+function heRender() {
+  modal(`<h2>${esc(_he.name)}</h2><div class="faint" style="font-size:13px">Исправь вес и повторы. Рекорды и графики пересчитаются сами.</div><div class="gap14"></div>
+    ${_he.sets.map((z, i) => `<div class="eset"><span class="n">№${i + 1}</span><input id="hw${i}" type="text" inputmode="decimal" autocomplete="off" value="${esc(String(z.w))}"><span class="u">кг ×</span><input id="hr${i}" type="text" inputmode="numeric" autocomplete="off" value="${esc(String(z.r))}"><button onclick="heDel(${i})" aria-label="Удалить">×</button></div>`).join('')}
+    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="heAdd()">+ подход</button>
+    <div class="gap14"></div><button class="btn btn-primary" onclick="heSave()">Сохранить</button>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Отмена</button>`);
+}
+function heDel(i) { heSync(); _he.sets.splice(i, 1); heRender(); }
+function heAdd() { heSync(); const l = _he.sets[_he.sets.length - 1] || { w: 0, r: 0 }; _he.sets.push({ w: l.w, r: l.r }); heRender(); }
+function heSave() {
+  heSync();
+  const sets = [];
+  for (const z of _he.sets) {
+    const w = num(z.w), r = Math.round(num(z.r));
+    if (!(w >= 0) || !(r >= 0) || isNaN(w) || isNaN(r)) { toast('Проверь цифры'); return; }
+    if (r > 0) sets.push({ w, r });
+  }
+  if (sets.some((z) => z.r > 60) && !confirm('В одном подходе больше 60 повторов. Точно так?')) return;
+  const all = hist(), w = all.find((x) => x.id === _he.wid); if (!w || !w.list[_he.xi]) return;
+  const x = w.list[_he.xi], old = x.sets;
+  x.sets = sets.map((z, i) => ({ ...(old[i] || {}), w: z.w, r: z.r }));
+  x.st = sets.length ? 'done' : 'skip';
+  recalcRecords(all); S.set('workouts', all); closeModal(); toast('Исправлено'); route();
+}
+// рекорды тренировки = упражнения, где максимум веса превысил всё, что было раньше
+function recalcRecords(all) {
+  const best = {};
+  all.slice().sort((a, b) => (a.start < b.start ? -1 : 1)).forEach((w) => {
+    if (w.status && w.status !== 'completed') return;
+    const recs = [];
+    for (const x of w.list || []) {
+      if (x.st !== 'done' || !x.sets.length) continue;
+      const m = maxOf(x.sets), pr = best[x.name] || 0;
+      if (pr > 0 && m > pr) recs.push(x.name);
+      if (m > pr) best[x.name] = m;
+    }
+    w.records = recs;
+  });
 }
 const recName = (w) => (w.recKind === 'back' ? 'возвращение после перерыва' : 'восстановление');
 function toggleRec(id, kind) {
@@ -1592,9 +1641,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.16.1';
+const APP_VERSION = '1.17';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.17': ['Подходы можно исправить и в завершённой тренировке: «Прогресс» → тренировка → ✎ у упражнения', 'Рекорды и графики пересчитываются после правки', '1ПМ больше не раздувается: подходы больше 12 повторов считаются как 12 (формула на многоповторке врёт)'],
   '1.16.1': ['Клавиатура больше не наплывает на вес и повторы: поле само встаёт по центру, таймер и меню прячутся, пока печатаешь', 'При нажатии на поле число сразу выделяется — новое просто вбиваешь поверх', 'Кнопка «Далее» на клавиатуре переходит с веса на повторы, «Готово» закрывает клавиатуру', 'Перед скачиванием обновления приложение перепроверяет, какая версия последняя'],
   '1.16': ['Удалил подход по ошибке — внизу 5 секунд висит «Вернуть»', 'Нажми на записанный подход, чтобы исправить вес или повторы', 'Зажми − или + — значение крутится быстро', 'Экран не гаснет только во время тренировки, в остальное время экономит батарею', 'Журнал ошибок: «Настройки → Журнал ошибок → Скопировать отчёт для Claude»'],
   '1.15.1': ['Обновление скачивается через браузер: автоустановку блокировала защита Google Play, вернул надёжный способ', 'Полоса загрузки внутри приложения убрана вместе с автоустановкой'],
