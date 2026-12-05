@@ -243,12 +243,20 @@ function endDeload() { const d = S.get('deload', null); if (d) { const y = new D
 let _feel = null, _feelPend = null;
 function feelModal(pid) {
   _feel = _feel && _feel.pid === pid ? _feel : { pid, s: 0, e: 0 };
-  const row = (k, lo, hi) => `<div class="feel-row">${[1, 2, 3, 4, 5].map((v) => `<button class="${_feel[k] === v ? 'on' : ''}" onclick="_feel.${k}=${v};feelModal('${pid}')">${v}</button>`).join('')}</div><div class="feel-lbl"><span>${lo}</span><span>${hi}</span></div>`;
+  const row = (k, lo, hi) => `<div class="feel-row">${[1, 2, 3, 4, 5].map((v) => `<button class="${_feel[k] === v ? 'on' : ''}" onclick="feelPick('${k}',${v},this)">${v}</button>`).join('')}</div><div class="feel-lbl"><span>${lo}</span><span>${hi}</span></div>`;
   modal(`<h2>Как ты сегодня?</h2><div class="faint" style="font-size:13px">Две секунды — и тренировка подстроится под самочувствие.</div>
     <div class="lab">Сон</div>${row('s', 'плохо спал', 'выспался')}
     <div class="lab">Энергия</div>${row('e', 'разбит', 'полон сил')}
-    <div class="gap14"></div><button class="btn btn-primary" ${_feel.s && _feel.e ? '' : 'disabled style="opacity:.4"'} onclick="feelGo()">Начать тренировку</button>
+    <div class="gap14"></div><button id="feel-go" class="btn btn-primary" ${_feel.s && _feel.e ? '' : 'disabled style="opacity:.4"'} onclick="feelGo()">Начать тренировку</button>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal();startProgram('${pid}',{feel:null})">Пропустить вопрос</button>`);
+}
+// выбор цифры меняет только кнопки, без перерисовки окна (иначе мерцание)
+function feelPick(k, v, btn) {
+  if (!_feel) return;
+  _feel[k] = v;
+  btn.parentNode.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
+  const go = document.getElementById('feel-go');
+  if (go) { const ok = !!(_feel.s && _feel.e); go.disabled = !ok; go.style.opacity = ok ? '' : '.4'; }
 }
 function feelGo() {
   const f = { s: _feel.s, e: _feel.e }, pid = _feel.pid, sc = (f.s + f.e) / 2;
@@ -1849,9 +1857,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.18';
+const APP_VERSION = '1.18.1';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.18.1': ['Самочувствие: выбор цифр сна и энергии больше не мерцает — окно не перерисовывается целиком'],
   '1.18': ['Оценка подхода: «легко / норм / на пределе» — подсказка веса учитывает, насколько было тяжело', 'Застой: если 3 тренировки нет роста, приложение предложит сменить схему или упражнение', 'Разгрузочная неделя: после 6 недель нагрузки или застоя — неделя на ~85% веса', 'Самочувствие перед тренировкой: сон и энергия; если всё плохо — облегчённый вариант', 'Нагрузка по мышцам за неделю и итог месяца — во вкладке «Прогресс»'],
   '1.17': ['Подходы можно исправить и в завершённой тренировке: «Прогресс» → тренировка → ✎ у упражнения', 'Рекорды и графики пересчитываются после правки', '1ПМ больше не раздувается: подходы больше 12 повторов считаются как 12 (формула на многоповторке врёт)'],
   '1.16.1': ['Клавиатура больше не наплывает на вес и повторы: поле само встаёт по центру, таймер и меню прячутся, пока печатаешь', 'При нажатии на поле число сразу выделяется — новое просто вбиваешь поверх', 'Кнопка «Далее» на клавиатуре переходит с веса на повторы, «Готово» закрывает клавиатуру', 'Перед скачиванием обновления приложение перепроверяет, какая версия последняя'],
