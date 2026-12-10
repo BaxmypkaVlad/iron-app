@@ -61,7 +61,7 @@ const DOW_FULL = ['понедельник', 'вторник', 'среда', 'ч�
 const DEF_SCHED_NAMES = ['Руки + грудь', 'Отдых', 'Ноги', 'Отдых', 'Плечи + спина', 'Анализ', 'Отдых'];
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
 const wdIdx = (d = new Date()) => (d.getDay() + 6) % 7;
-const DEF_SET = { rest: 90, sets: 3, step: 2.5, warmup: true, goal: 10, bar: 20, autoBackup: 'week', vibe: 'short', motiv: true, abs: true, autoUpd: true, feel: true, deloadTip: true, remind: false, remindTime: '17:00', lastAuto: null };
+const DEF_SET = { rest: 90, sets: 3, step: 2.5, warmup: true, goal: 10, bar: 20, autoBackup: 'week', vibe: 'short', motiv: true, abs: true, autoUpd: true, feel: true, haptic: true, deloadTip: true, remind: false, remindTime: '17:00', lastAuto: null };
 const settings = () => ({ ...DEF_SET, ...S.get('settings', {}) });
 const setSettings = (patch) => S.set('settings', { ...S.get('settings', {}), ...patch });
 
@@ -724,6 +724,8 @@ function route() {
   if (h === '#/motiv') return renderMotivList();
   if (h === '#/settings') return renderSettings();
   if (h === '#/recover') return renderRecover();
+  if (h === '#/tpl') return renderTpl();
+  if (h === '#/gen') return renderGen();
   if (h === '#/analysis') return renderAnalysis();
   if (h === '#/month' || h.startsWith('#/month?')) return renderMonth(h.split('?')[1] || '');
   return renderHome();
@@ -934,7 +936,7 @@ function renderHome() {
     hero = `<div class="hero"><div class="shade" style="padding-top:28px">
       <span class="tag">Сегодня · ${DOW_FULL[i]}</span><h1>День отдыха</h1>
       <div class="s">Тренировка не запланирована. Что выберешь?</div><div class="gap14"></div>
-      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="startLight()">Лёгкая (4 упр.)</button>
+      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button><button class="btn btn-dark btn-sm" onclick="startLight()">Лёгкая (4 упр.)</button></div><div class="gap8"></div><div class="btn-row">
       <button class="btn btn-dark btn-sm" onclick="go('#/recover')">Восстановиться</button></div>
       <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="askManual()">Выбрать тренировку вручную</button></div></div>`;
   }
@@ -976,6 +978,7 @@ function askManual() {
   modal(`<h2>Выбери тренировку</h2><div class="list">
     ${progs().map((p) => `<button class="btn btn-dark" onclick="closeModal();startProgram('${p.id}')">${esc(p.name)}</button>`).join('')}
     <button class="btn btn-dark" onclick="closeModal();startLight()">${LIGHT}</button>
+    <button class="btn btn-dark" onclick="closeModal();go('#/gen')">🎲 Собрать микс под себя</button>
     <button class="btn btn-ghost" onclick="closeModal()">Отмена</button></div>`);
 }
 function workoutRow(w) {
@@ -1094,14 +1097,16 @@ function renderExercise() {
   let runMax = Math.max(pr, 0);
   const setsHtml = x.sets.map((s, j) => {
     const isPr = pr > 0 && +s.w > runMax; if (+s.w > runMax) runMax = +s.w;
-    return `<div class="set"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${s.e ? `<span class="rpe e${s.e}">${FEEL_E[s.e]}</span>` : ''}${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
+    return `<div class="set" data-j="${j}"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${s.e ? `<span class="rpe e${s.e}">${FEEL_E[s.e]}</span>` : ''}${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
   }).join('') + (lastHere ? `<div class="rate"><span>Как подход №${k}?</span>${[1, 2, 3].map((e) => `<button class="e${e} ${lastHere.e === e ? 'on' : ''}" onclick="rateSet(${k - 1},${e})">${FEEL_E[e]}</button>`).join('')}</div>` : '');
   const modeHtml = a.mode ? `<div class="note" style="border-left:3px solid #7AA2F7;margin-top:8px">${a.mode === 'deload' ? 'Разгрузочная неделя' : 'Облегчённый день'}: вес поставлен на ~85%. Не до отказа — оставляй 3–4 повтора в запасе.</div>` : '';
   const full = k >= st.sets;
   const photo = info.photo;
   view(`${wkTop(x.name, '#/w', `Упражнение ${a.cur + 1} / ${a.list.length}`)}
-  <div class="ex-hero ${photo ? '' : 'nophoto'}" style="${bg(photo)}">${info.photo2 ? `<div class="f2" style="${bg(info.photo2)}"></div>` : ''}<span class="chip">${esc(x.muscle || info.muscle || '')}</span></div>
+  <div class="ex-hero ${photo ? '' : 'nophoto'}" style="${bg(photo)}" onclick="techCur()">${info.photo2 ? `<div class="f2" style="${bg(info.photo2)}"></div>` : ''}<span class="chip">${esc(x.muscle || info.muscle || '')}</span><span class="play-b">▶ Техника</span></div>
+  ${a.list.length > 1 ? `<div class="ex-dots">${a.list.map((y, j) => `<i class="${j === a.cur ? 'on' : y.st === 'done' ? 'dn' : ''}"></i>`).join('')}</div>` : ''}
   <div class="pad">
+    ${!S.get('swipeHint', 0) && a.list.length > 1 ? '<div class="faint center" style="font-size:12px;margin:-6px 0 10px">← Свайпни, чтобы перейти к соседнему упражнению →</div>' : ''}
     ${ssHtml}${noteHtml}${prevHtml}${a.mode ? modeHtml : sugHtml + plateauHtml(x.name)}${liveTip ? `<div class="note acc-b" style="margin-top:8px">${liveTip}</div>` : ''}
     ${x.target ? `<div class="note acc-b" style="margin-top:8px">Пресс · цель <b>${esc(x.target)}</b>${/сек/.test(x.target) ? '<br><span class="faint">В поле «Повторы» записывай секунды удержания, вес — 0.</span>' : ''}</div>` : ''}
     <div class="lab">Подходы · ${k} / ${st.sets} · цель ${x.target ? esc(x.target) : goalOf(x.name) + ' повт.'}</div>
@@ -1111,16 +1116,20 @@ function renderExercise() {
       <div class="stepper"><div class="l">Повторы</div><div class="ctl"><button onclick="bump('inR',-1)">−</button><input id="inR" type="text" inputmode="numeric" autocomplete="off" value="${pr_r}" placeholder="0"><button onclick="bump('inR',1)">+</button></div></div>
     </div>
     <div class="gap8"></div>
-    <button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход (сверх плана)' : `Записать подход ${k + 1} / ${st.sets}`}</button>
+    ${lastHere ? `<div class="btn-row" style="grid-template-columns:2fr 1fr"><button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход' : `Записать ${k + 1} / ${st.sets}`}</button><button class="btn btn-dark" onclick="repeatSet()">↻ ${fmtW(+lastHere.w)}×${lastHere.r}</button></div>`
+      : `<button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход (сверх плана)' : `Записать подход ${k + 1} / ${st.sets}`}</button>`}
     <div class="gap8"></div>
     <div class="btn-row" style="grid-template-columns:1fr 1fr 1fr"><button class="btn btn-ghost btn-sm" onclick="startRest(${st.rest})">⏱ ${st.rest} с</button><button class="btn btn-ghost btn-sm" onclick="platesModal()">Блины</button><button class="btn btn-ghost btn-sm" onclick="editNote()">Заметка</button></div>
     <div class="gap8"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="swapExModal(${a.cur})">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="go('#/ex/${encodeURIComponent(x.name)}')">История и графики</button></div>
-    <details class="tech"><summary>Техника выполнения</summary><div class="b">${esc(info.desc || 'Описание не добавлено.')}<div class="gap14"></div>
-      <button class="btn btn-dark btn-sm" onclick="openUrl('${esc(ytUrl(info)).replace(/'/g, '%27')}')">▶ Видео техники на YouTube</button></div></details>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="techCur()">▶ Техника: анимация, мышцы, видео</button>
   </div>
   <div class="wk-foot raised"><div class="btn-row" style="grid-template-columns:2fr 1fr">
     <button class="btn ${full ? 'btn-primary' : 'btn-dark'}" onclick="finishExercise()">${grp.length > 1 ? 'Закончить суперсет' : 'Закончить упражнение'}</button>
     <button class="btn btn-ghost" onclick="skipExercise()">Пропустить</button></div></div>`);
+}
+function repeatSet() {
+  const a = active(); if (!a || a.cur == null) return; const x = a.list[a.cur], l = x.sets[x.sets.length - 1]; if (!l) return;
+  $('#inW').value = +l.w; $('#inR').value = l.r; recordSet();
 }
 function bump(id, d) {
   const el = $('#' + id); const v = num(el.value);
@@ -1614,7 +1623,8 @@ function renderLib() {
   <div class="pad" style="padding-top:4px">
     <div class="lab" style="margin-top:8px">Тренировки · ${ps.length}</div>
     <div class="list">${ps.map((p) => { const ex = progEx(p); const days = sc.map((v, k) => (v === p.id ? DOW[k] : '')).filter(Boolean); return `<button class="row" onclick="go('#/prog/${p.id}')"><div class="th" style="${bg(ex[0] && ex[0].photo)}"></div><div class="mid"><div class="t">${esc(p.name)}</div><div class="s">${ex.length} упр.${p.items.some((i) => i.ss) ? ' · суперсеты' : ''}${days.length ? ' · ' + days.join(', ') : ''}</div></div><div class="r faint">›</div></button>`; }).join('')}</div>
-    <div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="newProgram()">+ Новая тренировка</button>
+    <div class="gap8"></div><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/tpl')">📋 Готовые программы</button><button class="btn btn-dark btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button></div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="newProgram()">+ Новая тренировка с нуля</button>
     <div class="lab">Все упражнения · ${all.length}</div>
     <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/db')">🔍 Из базы (${DB().length})</button><button class="btn btn-dark btn-sm" onclick="go('#/lib/new')">+ Своё</button></div><div class="gap8"></div>
     <div class="list">${all.map((e) => { const ip = inProgs(e.id); return `<button class="row" onclick="go('#/lib/${e.id}')"><div class="th" style="${bg(e.photo)}"></div>
@@ -1634,19 +1644,18 @@ function createProgram() {
 function renderProgEdit(id) {
   const p = progById(id); if (!p) return go('#/lib');
   const ex = progEx(p);
-  const rows = ex.map((e, k) => `
-    <div class="row"><div class="th" style="${bg(e.photo)}"></div><div class="mid" onclick="go('#/lib/${e.id}')"><div class="t">${k + 1}. ${esc(e.name)}</div><div class="s">${esc(e.muscle)}</div></div>
-      <button class="mini" ${k === 0 ? 'disabled style="opacity:.3"' : ''} onclick="progMove('${id}',${k},-1)">↑</button>
-      <button class="mini" ${k === ex.length - 1 ? 'disabled style="opacity:.3"' : ''} onclick="progMove('${id}',${k},1)">↓</button>
+  const rows = ex.map((e, k) => `<div class="pi">
+    <div class="row"><div class="drag-h">≡</div><div class="th" style="${bg(e.photo)}" onclick="techModal(null,'${e.id}')"></div><div class="mid" onclick="go('#/lib/${e.id}')"><div class="t">${k + 1}. ${esc(e.name)}</div><div class="s">${esc(e.muscle)}</div></div>
       <button class="mini" onclick="progRemove('${id}',${k})">×</button></div>
-    ${k < ex.length - 1 ? `<button class="ss-link ${e.ss ? 'on' : ''}" onclick="progSs('${id}',${k})">${e.ss ? '⛓ суперсет со следующим · разъединить' : '＋ суперсет со следующим'}</button>` : ''}`).join('');
+    ${k < ex.length - 1 ? `<button class="ss-link ${e.ss ? 'on' : ''}" onclick="progSs('${id}',${k})">${e.ss ? '⛓ суперсет со следующим · разъединить' : '＋ суперсет со следующим'}</button>` : ''}</div>`).join('');
   const days = sched().map((v, k) => (v === id ? DOW[k] : '')).filter(Boolean);
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/lib')">←</button><div class="mid"><div class="eyebrow">Тренировка</div><div class="ttl">${esc(p.name)}</div></div></div>
   <div class="pad" style="padding-top:4px">
     <div class="field" style="margin-top:0"><label>Название</label><input id="pName" value="${esc(p.name)}" onchange="progRename('${id}',this.value)"></div>
     <div class="faint" style="font-size:12px;margin-top:8px">${days.length ? 'В расписании: ' + days.join(', ') : 'Не стоит в расписании — назначь день в «Настройках»'}</div>
     <div class="lab">Упражнения · ${ex.length}</div>
-    <div class="list">${rows || '<div class="faint" style="font-size:13px">Пусто — добавь упражнения</div>'}</div>
+    ${ex.length > 1 ? '<div class="faint" style="font-size:11px;margin:-4px 0 8px">Зажми ≡ и тащи, чтобы поменять порядок. Нажми на фото — техника.</div>' : ''}
+    <div class="list prog-list" data-pid="${id}">${rows || '<div class="faint" style="font-size:13px">Пусто — добавь упражнения</div>'}</div>
     <div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="progAddModal('${id}')">+ Добавить упражнение</button>
     <div class="gap14"></div><button class="btn btn-primary" onclick="startProgram('${id}')">Начать эту тренировку</button>
     <div class="gap24"></div><button class="btn btn-danger btn-sm" onclick="progDelete('${id}')">Удалить тренировку</button><div class="gap24"></div></div>`);
@@ -1820,7 +1829,7 @@ function renderDbItem(arg) {
   const have = lib().find((x) => x.src === e.id);
   const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(e.ru + ' техника');
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/db${p ? '?p=' + p : ''}')">←</button><div class="mid"><div class="eyebrow">${esc(CAT_RU[e.cat] || e.cat || '')}</div><div class="ttl">${esc(e.ru)}</div></div></div>
-  <div class="ex-hero" style="${bg(dbImg(e.k, 0))}">${e.im > 1 ? `<div class="f2" style="${bg(dbImg(e.k, 1))}"></div>` : ''}<span class="chip">${esc(musRu(e.m))}</span></div>
+  <div class="ex-hero" style="${bg(dbImg(e.k, 0))}" onclick="techModal(${e.k})"><span class="play-b">▶ Техника</span>${e.im > 1 ? `<div class="f2" style="${bg(dbImg(e.k, 1))}"></div>` : ''}<span class="chip">${esc(musRu(e.m))}</span></div>
   <div class="pad">
     <div class="faint" style="font-size:12px">${esc(e.n)}</div>
     <div class="chips" style="margin-top:10px">${e.m.map((m) => `<span class="chip2 acc">${esc(MUS_RU[m] || m)}</span>`).join('')}${e.s.map((m) => `<span class="chip2">${esc(MUS_RU[m] || m)}</span>`).join('')}</div>
@@ -1857,9 +1866,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.19';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.19': ['Готовые программы: фулбади, верх/низ, тяни-толкай-ноги, сила, дома с гантелями — в одно касание вместе с расписанием', '«Собери микс»: выбираешь мышцы, инвентарь и время — приложение подбирает тренировку, менее нагруженные мышцы первыми', 'Экран техники: плавная анимация движения, пауза и скорость, схема работающих мышц, видео. Нажми на картинку упражнения', 'Свайп влево/вправо на тренировке — соседнее упражнение, свайп подхода влево — удалить', 'Кнопка «↻» повторяет прошлый подход в одно касание', 'Порядок упражнений в тренировке — перетаскиванием за ≡', 'Лёгкая вибрация на нажатия (выключается в настройках)'],
   '1.18.1': ['Самочувствие: выбор цифр сна и энергии больше не мерцает — окно не перерисовывается целиком'],
   '1.18': ['Оценка подхода: «легко / норм / на пределе» — подсказка веса учитывает, насколько было тяжело', 'Застой: если 3 тренировки нет роста, приложение предложит сменить схему или упражнение', 'Разгрузочная неделя: после 6 недель нагрузки или застоя — неделя на ~85% веса', 'Самочувствие перед тренировкой: сон и энергия; если всё плохо — облегчённый вариант', 'Нагрузка по мышцам за неделю и итог месяца — во вкладке «Прогресс»'],
   '1.17': ['Подходы можно исправить и в завершённой тренировке: «Прогресс» → тренировка → ✎ у упражнения', 'Рекорды и графики пересчитываются после правки', '1ПМ больше не раздувается: подходы больше 12 повторов считаются как 12 (формула на многоповторке врёт)'],
@@ -1963,6 +1973,7 @@ function renderSettings() {
     <div class="lab">Таймер отдыха между подходами</div>${seg('rest', [60, 90, 120, 150, 180, 240], (v) => (v < 120 ? v + ' с' : String(v / 60).replace('.', ',') + ' мин'))}
     <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
     <div class="lab">Вибрация в конце отдыха</div>${seg('vibe', ['short', 'long'], (v) => (v === 'short' ? 'Короткая' : 'Длинная (если в кармане)'))}
+    <div class="lab">Отклик вибрацией на нажатия</div>${seg('haptic', [true, false], (v) => (v ? 'Включён' : 'Выключен'))}
     <div class="lab">Пресс в конце тренировки</div>${seg('abs', [true, false], (v) => (v ? 'Напоминать' : 'Не напоминать'))}
     <div class="lab">Самочувствие перед тренировкой</div>${seg('feel', [true, false], (v) => (v ? 'Спрашивать' : 'Не спрашивать'))}
     <div class="lab">Советовать разгрузочную неделю</div>${seg('deloadTip', [true, false], (v) => (v ? 'Да' : 'Нет'))}
