@@ -880,7 +880,7 @@ function renderCal(q) {
   const pm = new Date(y, m - 2, 1), nm = new Date(y, m, 1);
   const mk = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
   const title = first.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="eyebrow">Календарь</div><div class="ttl">${title}</div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="eyebrow">Календарь</div><div class="ttl">${title}</div></div>
     <button class="ic-btn" onclick="go('#/cal?m=${mk(pm)}')">‹</button><button class="ic-btn" onclick="go('#/cal?m=${mk(nm)}')">›</button></div>
   <div class="pad" style="padding-top:4px">
     <div class="stat-row"><div class="stat"><div class="num" style="color:var(--good)">${done}</div><div class="lbl">Тренировок</div></div>
@@ -1002,7 +1002,7 @@ function workoutRow(w) {
     <div class="r">${(w.records || []).length ? `<span class="chip2 acc">${w.records.length} PR</span>` : ''}</div></button>`;
 }
 function renderRecover() {
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="ttl">Восстановление</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="ttl">Восстановление</div></div></div>
   <div class="pad"><div class="note acc-b"><b>Сегодня можно восстановиться.</b> Без тяжёлой нагрузки — это тоже часть прогресса.</div>
   <div class="lab">Варианты</div><div class="list">${RECOVERY.map((r, k) => `<div class="row"><div class="mark">${k + 1}</div><div class="mid"><div class="t">${r}</div></div></div>`).join('')}</div>
   <div class="gap14"></div><button class="btn btn-ghost" onclick="startLight()">Всё же лёгкая тренировка</button><div class="gap24"></div></div>`);
@@ -1016,7 +1016,7 @@ function renderAnalysis() {
   const body = S.get('body', []).filter((b) => b.w);
   const bNow = body.length ? body[body.length - 1] : null;
   const bWeek = body.filter((b) => new Date(b.d) < days[0]).pop();
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="ttl">Анализ недели</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="ttl">Анализ недели</div></div></div>
   <div class="pad">
     <div class="stat-row"><div class="stat"><div class="num">${ws.length}</div><div class="lbl">Тренировок</div></div>
     <div class="stat"><div class="num">${sets}</div><div class="lbl">Подходов</div></div>
@@ -1334,7 +1334,7 @@ function renderMotivList() {
   const st = motState(), all = motAll();
   const list = (_motTab === 'fav' ? all.filter((x) => st.fav.includes(x.id)) : all.filter((x) => st.seen.includes(x.id))).slice().reverse();
   const next = (window.MOTIV || []).filter((x) => x.m && x.m > curMonth()).map((x) => x.m).sort()[0];
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Мотивация</div><div class="ttl">Прочитано ${new Set(st.seen).size} из ${all.length}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Мотивация</div><div class="ttl">Прочитано ${new Set(st.seen).size} из ${all.length}</div></div></div>
   <div class="pad" style="padding-top:4px">
     ${next ? `<div class="faint" style="font-size:12px">Новый набор откроется 1 ${['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][+next.slice(5) - 1]}.</div><div class="gap8"></div>` : ''}
     <button class="btn btn-primary btn-sm" onclick="showMotiv()">Показать новую карточку</button>
@@ -1466,7 +1466,7 @@ function renderMonth(q) {
   else if (down.length && feelAvg != null && feelAvg < 3) verdict = 'Сила просела, и самочувствие было слабым. Подтяни сон — и подумай о разгрузочной неделе.';
   else if (down.length) verdict = 'Есть просадки. Проверь сон и питание; если застой держится — разгрузочная неделя.';
   else verdict = 'Стабильный месяц. Для роста добавляй вес, как только выполняешь цель повторов.';
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Итог месяца</div><div class="ttl">${MONTHS[m - 1]} ${y}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Итог месяца</div><div class="ttl">${MONTHS[m - 1]} ${y}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="go('#/month?${prevYm}')">‹ ${MONTHS[new Date(y, m - 2, 1).getMonth()]}</button>${isCur ? '<span></span>' : `<button class="btn btn-ghost btn-sm" onclick="go('#/month?${nextYm}')">${MONTHS[new Date(y, m, 1).getMonth()]} ›</button>`}</div>
     <div class="gap14"></div><div class="note acc-b" style="font-size:15px">${verdict}</div>
@@ -1529,7 +1529,7 @@ function renderExHistory(name) {
 }
 function renderWorkoutDetail(id) {
   const w = hist().find((x) => x.id === id); if (!w) return go('#/progress');
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="note">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ Возвращение после перерыва' : 'Восстановительная тренировка'}</span><br>` : ''}Длительность <b>${w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '—'}</b> · выполнено <b>${w.list.filter((x) => x.st === 'done').length} из ${w.list.length}</b>${w.imported ? ' · перенесено из Telegram-бота' : ''}${isSwap(w) ? `<br>Замена: по плану была «${esc(w.plan.name)}»` : ''}</div>
     <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}</div>
@@ -1606,7 +1606,7 @@ function renderBody() {
   const wpts = body.filter((b) => b.w).map((b) => ({ x: dShort(b.d), y: +b.w }));
   const today = isoDay();
   const cur = body.find((b) => b.d === today) || {};
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="ttl">Вес тела и замеры</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="ttl">Вес тела и замеры</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="field" style="margin-top:0"><label>Дата</label><input id="bD" type="date" value="${today}" onchange="fillBody(this.value)"></div>
     <div class="inputs" style="margin-top:4px">${BODY_F.map(([k, l, u]) => `<div class="field" style="margin-top:8px"><label>${l}, ${u}</label><input id="b_${k}" type="text" inputmode="decimal" value="${cur[k] ?? ''}" placeholder="${last[k] ? fmtW(last[k]) : ''}"></div>`).join('')}</div>
@@ -1885,9 +1885,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.20';
+const APP_VERSION = '1.20.1';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.20.1': ['Кнопка «Назад» на телефоне с экранов «Цели», «Достижения», «Итог месяца», «Готовые программы» и «Собери микс» возвращает на предыдущий экран, а не на главную'],
   '1.20': ['Цели: «жим 100 кг к марту» или вес тела — полоска прогресса и прогноз даты по твоему темпу («Прогресс» → «Цели»)', 'Достижения и серии недель без пропусков — 27 наград, новые показываются в итогах тренировки', 'Свой отдых для каждого упражнения: на тренировке «отдых … ✎» над подходами', 'Разминочные подходы: лесенка 40–60–80% к рабочему весу с раскладкой блинов', 'График по неделям на «Прогрессе»: тоннаж, рост силы и число тренировок', 'Фото прогресса тела рядом с замерами и сравнение «было / стало»', 'Настройки разбиты на группы, главная компактнее, кнопки больше не обрезаются, названия без капса'],
   '1.19': ['Готовые программы: фулбади, верх/низ, тяни-толкай-ноги, сила, дома с гантелями — в одно касание вместе с расписанием', '«Собери микс»: выбираешь мышцы, инвентарь и время — приложение подбирает тренировку, менее нагруженные мышцы первыми', 'Экран техники: плавная анимация движения, пауза и скорость, схема работающих мышц, видео. Нажми на картинку упражнения', 'Свайп влево/вправо на тренировке — соседнее упражнение, свайп подхода влево — удалить', 'Кнопка «↻» повторяет прошлый подход в одно касание', 'Порядок упражнений в тренировке — перетаскиванием за ≡', 'Лёгкая вибрация на нажатия (выключается в настройках)'],
   '1.18.1': ['Самочувствие: выбор цифр сна и энергии больше не мерцает — окно не перерисовывается целиком'],
@@ -2220,16 +2221,37 @@ document.addEventListener('pointerdown', (e) => {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, stop));
 });
 // ---------- системная кнопка «Назад» (Android) ----------
+// история переходов: «Назад» возвращает туда, откуда пришёл (Прогресс → Цели → Назад = Прогресс)
+const _hist = [location.hash || '#/'];
+const hPath = (h) => (h || '#/').split('?')[0];
+window.addEventListener('hashchange', () => {
+  const h = location.hash || '#/';
+  if (_hist.length > 1 && _hist[_hist.length - 2] === h) { _hist.pop(); return; } // вернулись назад
+  if (_hist.length && hPath(_hist[_hist.length - 1]) === hPath(h) && h.includes('?')) { _hist[_hist.length - 1] = h; return; } // листание месяцев и фильтры
+  _hist.push(h); if (_hist.length > 30) _hist.shift();
+});
+function goBack(fallback) {
+  const cur = location.hash || '#/';
+  const prev = _hist.length > 1 && _hist[_hist.length - 1] === cur ? _hist[_hist.length - 2] : null;
+  go(prev && !prev.startsWith('#/w') && !prev.startsWith('#/done') && prev !== cur ? prev : fallback);
+}
 window.__androidBack = function () {
   if (closeModal()) return;
   const h = location.hash || '#/';
   if (h.startsWith('#/ex/')) { const a = active(); go(a && a.cur != null ? '#/w/ex' : '#/progress'); return; }
   if (h.startsWith('#/lib/') && h.includes('?p=')) { go('#/prog/' + h.split('?p=')[1]); return; }
-  const map = [['#/w/ex', '#/w'], ['#/w/warm', '#/w'], ['#/w/abs', '#/w'], ['#/w', '#/'], ['#/done/', '#/'], ['#/h/', '#/progress'], ['#/body', '#/progress'], ['#/motiv', '#/progress'], ['#/lib/', '#/lib'], ['#/prog/', '#/lib']];
+  const map = [['#/w/ex', '#/w'], ['#/w/warm', '#/w'], ['#/w/abs', '#/w'], ['#/w', '#/'], ['#/done/', '#/'], ['#/h/', '#/progress'], ['#/body', '#/progress'], ['#/motiv', '#/progress'], ['#/goals', '#/progress'], ['#/ach', '#/progress'], ['#/month', '#/progress'], ['#/tpl', '#/lib'], ['#/lib/', '#/lib'], ['#/prog/', '#/lib']];
+  if (!h.startsWith('#/w') && !h.startsWith('#/done') && !h.startsWith('#/db') && !h.startsWith('#/lib/') && !h.startsWith('#/ex/') && h !== '#/') {
+    const t = map.find(([p]) => h === p || (p.endsWith('/') && h.startsWith(p)));
+    goBack(t ? t[1] : '#/'); return;
+  }
   if (h.startsWith('#/cal')) { go('#/'); return; }
   if (h.startsWith('#/db/')) { const q = h.split('?')[1]; go('#/db' + (q ? '?' + q : '')); return; }
   if (h.startsWith('#/db')) { const q = h.split('?')[1]; go(q && q.startsWith('p=') ? '#/prog/' + q.slice(2) : '#/lib'); return; }
   for (const [p, to] of map) if (h === p || (p.endsWith('/') && h.startsWith(p))) { go(to); return; }
+  // остальные экраны: туда же, куда ведёт стрелка «←» в шапке
+  const arrow = document.querySelector('#view .wk-top .ic-btn');
+  if (arrow && h !== '#/') { arrow.click(); return; }
   if (h !== '#/' && h !== '#' && h !== '') { go('#/'); return; }
   if (window.Android) Android.exit();
 };

@@ -121,7 +121,7 @@ function homeGoalHtml() {
 function renderGoals() {
   markGoals();
   const G = goals(), act = G.filter((g) => !g.done), done = G.filter((g) => g.done);
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Прогресс</div><div class="ttl">Цели</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Прогресс</div><div class="ttl">Цели</div></div></div>
   <div class="pad" style="padding-top:6px">
     <button class="btn btn-primary" onclick="goalModal()">+ Новая цель</button>
     ${act.length ? `<div class="lab">В работе</div><div class="list">${act.map(goalCard).join('')}</div>` : `<div class="gap14"></div><div class="empty">Целей пока нет. Например: «Жим лёжа 100 кг к 1 апреля» или «Вес тела 80 кг». Прогноз строится по темпу роста за последние 3 месяца.</div>`}
@@ -331,7 +331,7 @@ function renderAch() {
   const ok = list.filter((a) => a.ok), no = list.filter((a) => !a.ok).sort((a, b) => b.c / b.need - a.c / a.need);
   const card = (a) => `<div class="ach ${a.ok ? 'ok' : ''}"><div class="ic">${a.ic}</div><div class="t">${esc(a.t)}</div><div class="d">${esc(a.d)}</div>
     ${a.ok ? `<div class="d acc">${seen[a.id] ? fmtDate(seen[a.id]) : 'получено'}</div>` : `<div class="bar"><i style="width:${Math.round(a.c / a.need * 100)}%"></i></div><div class="d">${a.need > 1 ? `${fmtW(Math.floor(a.c * 10) / 10)} / ${a.need}` : 'ещё нет'}</div>`}</div>`;
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Прогресс</div><div class="ttl">Достижения и серии</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Прогресс</div><div class="ttl">Достижения и серии</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="stat-row"><div class="stat"><div class="num acc">${s.streak.cur}</div><div class="lbl">Серия, нед</div></div>
       <div class="stat"><div class="num">${s.streak.best}</div><div class="lbl">Лучшая серия</div></div>
