@@ -61,7 +61,7 @@ const DOW_FULL = ['понедельник', 'вторник', 'среда', 'ч�
 const DEF_SCHED_NAMES = ['Руки + грудь', 'Отдых', 'Ноги', 'Отдых', 'Плечи + спина', 'Анализ', 'Отдых'];
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
 const wdIdx = (d = new Date()) => (d.getDay() + 6) % 7;
-const DEF_SET = { rest: 90, sets: 3, step: 2.5, warmup: true, goal: 10, bar: 20, autoBackup: 'week', vibe: 'short', motiv: true, abs: true, autoUpd: true, feel: true, deloadTip: true, remind: false, remindTime: '17:00', lastAuto: null };
+const DEF_SET = { rest: 90, sets: 3, step: 2.5, warmup: true, goal: 10, bar: 20, autoBackup: 'week', vibe: 'short', motiv: true, abs: true, autoUpd: true, feel: true, haptic: true, deloadTip: true, remind: false, remindTime: '17:00', lastAuto: null, warmSets: true };
 const settings = () => ({ ...DEF_SET, ...S.get('settings', {}) });
 const setSettings = (patch) => S.set('settings', { ...S.get('settings', {}), ...patch });
 
@@ -108,6 +108,17 @@ function migrate() {
   if (!S.get('workouts', null)) S.set('workouts', (window.BUNDLE && BUNDLE.seed) || []);
   if (!S.get('body', null)) S.set('body', []);
   if (!S.get('skips', null)) S.set('skips', []);
+  // 1.20: названия, набранные КАПСОМ, — в обычный регистр (история переименовывается вместе с ними)
+  if (!S.get('capsFix', 0)) {
+    const L = S.get('lib', []), ren = {};
+    L.forEach((e) => { const n = e.name || ''; if (/[А-ЯЁA-Z]{4}/.test(n) && n === n.toUpperCase()) { const m = n.charAt(0) + n.slice(1).toLowerCase(); ren[n] = m; e.name = m; } });
+    if (Object.keys(ren).length) {
+      S.set('lib', L);
+      const ws = S.get('workouts', []); ws.forEach((w) => { (w.list || []).forEach((x) => { if (ren[x.name]) x.name = ren[x.name]; }); w.records = (w.records || []).map((r) => ren[r] || r); }); S.set('workouts', ws);
+      const a = S.get('active', null); if (a) { a.list.forEach((x) => { if (ren[x.name]) x.name = ren[x.name]; }); S.set('active', a); }
+    }
+    S.set('capsFix', 1);
+  }
   if (!S.get('since', null)) {
     const own = hist().filter((w) => !w.imported && w.status === 'completed').map((w) => isoDay(new Date(w.start))).sort();
     S.set('since', own[0] || isoDay());
@@ -380,8 +391,8 @@ function recordSet() {
     for (let s = 1; s <= grp.length; s++) { const k = grp[(pos + s) % grp.length]; if (a.list[k].st === 'todo' && a.list[k].sets.length < st.sets) { nextK = k; break; } }
     const wrapped = nextK == null || grp.indexOf(nextK) <= pos;
     if (nextK != null && nextK !== a.cur) { a.cur = nextK; setTimeout(() => toast(`Суперсет → ${a.list[nextK].name}`), 50); }
-    if (wrapped && nextK != null) startRest(st.rest);
-  } else if (x.sets.length < st.sets) startRest(st.rest);
+    if (wrapped && nextK != null) startRest(restOf(x.name));
+  } else if (x.sets.length < st.sets) startRest(restOf(x.name));
   saveActive(a);
   renderExercise();
 }
@@ -688,7 +699,7 @@ function renderNav() {
   const wk = h.startsWith('#/w') || h.startsWith('#/done');
   $('#nav').className = 'nav' + (wk ? ' hidden' : '');
   $('#app').classList.toggle('no-nav', wk);
-  const on = h.startsWith('#/progress') || h.startsWith('#/month') || h.startsWith('#/ex/') || h.startsWith('#/h/') || h.startsWith('#/body') || h.startsWith('#/motiv') ? 'prog'
+  const on = h.startsWith('#/progress') || h.startsWith('#/month') || h.startsWith('#/ex/') || h.startsWith('#/h/') || h.startsWith('#/body') || h.startsWith('#/motiv') || h.startsWith('#/goals') || h.startsWith('#/ach') ? 'prog'
     : h.startsWith('#/lib') || h.startsWith('#/prog/') || h.startsWith('#/db') ? 'lib' : h.startsWith('#/settings') ? 'set' : 'plan';
   $('#nav').innerHTML = TABS.map(([k, t, href]) => `<a href="${href}" class="${k === on ? 'on' : ''}">${svg(IC[k])}<span>${t}</span></a>`).join('');
 }
@@ -724,7 +735,11 @@ function route() {
   if (h === '#/motiv') return renderMotivList();
   if (h === '#/settings') return renderSettings();
   if (h === '#/recover') return renderRecover();
+  if (h === '#/tpl') return renderTpl();
+  if (h === '#/gen') return renderGen();
   if (h === '#/analysis') return renderAnalysis();
+  if (h === '#/goals') return renderGoals();
+  if (h === '#/ach') return renderAch();
   if (h === '#/month' || h.startsWith('#/month?')) return renderMonth(h.split('?')[1] || '');
   return renderHome();
 }
@@ -865,7 +880,7 @@ function renderCal(q) {
   const pm = new Date(y, m - 2, 1), nm = new Date(y, m, 1);
   const mk = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
   const title = first.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="eyebrow">Календарь</div><div class="ttl">${title}</div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="eyebrow">Календарь</div><div class="ttl">${title}</div></div>
     <button class="ic-btn" onclick="go('#/cal?m=${mk(pm)}')">‹</button><button class="ic-btn" onclick="go('#/cal?m=${mk(nm)}')">›</button></div>
   <div class="pad" style="padding-top:4px">
     <div class="stat-row"><div class="stat"><div class="num" style="color:var(--good)">${done}</div><div class="lbl">Тренировок</div></div>
@@ -921,9 +936,9 @@ function renderHome() {
       <span class="tag" ${today.t === 'swap' ? 'style="background:#7AA2F7;color:#0b1020"' : ''}>Сегодня · ${DOW_FULL[i]}${today.t === 'swap' ? ' · замена' : today.t === 'add' ? ' · добавлена' : today.moved ? ' · перенесена' : ''}${todayDone ? ' · ✓ сделано' : ''}</span><h1>${esc(today.p.name)}</h1>
       ${today.t === 'swap' ? `<div class="s" style="margin-bottom:4px">Вместо «${esc(today.orig.p.name)}» · <a style="color:var(--accent)" onclick="resetPlan('${isoDay()}')">вернуть</a></div>` : ''}
       <div class="s">${ex.length} упражнений · ≈${Math.max(30, ex.length * 8 + 12)} мин</div>
-      <div class="names">${ex.map((e, k) => `${k + 1}. ${esc(e.name)}${e.ss && k < ex.length - 1 ? ' <span class="acc">⛓</span>' : ''}`).join('<br>')}</div>
+      <div class="names${ex.length > 4 ? ' clip' : ''}">${ex.map((e, k) => `<div>${k + 1}. ${esc(e.name)}${e.ss && k < ex.length - 1 ? ' <span class="acc">⛓</span>' : ''}</div>`).join('')}${ex.length > 4 ? `<a class="more" onclick="this.parentNode.classList.remove('clip')">ещё ${ex.length - 3} ›</a>` : ''}</div>
       <button class="btn btn-primary" onclick="startProgram('${today.p.id}')">${todayDone ? 'Ещё раз' : 'Начать тренировку'}</button>
-      ${todayDone ? '' : `<div class="gap8"></div><div class="btn-row" style="grid-template-columns:1fr 1fr 1fr"><button class="btn btn-ghost btn-sm" onclick="replaceModal()">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="moveModal('${isoDay()}')">↪ Перенести</button><button class="btn btn-ghost btn-sm" onclick="skipModal()">Пропустить</button></div>`}</div></div>`;
+      ${todayDone ? '' : `<div class="gap8"></div><div class="btn-row btn-row3"><button class="btn btn-ghost btn-sm" onclick="replaceModal()">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="moveModal('${isoDay()}')">↪ Перенести</button><button class="btn btn-ghost btn-sm" onclick="skipModal()">Пропустить</button></div>`}</div></div>`;
   } else if (today.kind === 'analysis') {
     hero = `<div class="hero"><div class="shade" style="padding-top:28px">
       <span class="tag">Сегодня · ${DOW_FULL[i]}</span><h1>День анализа</h1>
@@ -934,7 +949,7 @@ function renderHome() {
     hero = `<div class="hero"><div class="shade" style="padding-top:28px">
       <span class="tag">Сегодня · ${DOW_FULL[i]}</span><h1>День отдыха</h1>
       <div class="s">Тренировка не запланирована. Что выберешь?</div><div class="gap14"></div>
-      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="startLight()">Лёгкая (4 упр.)</button>
+      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button><button class="btn btn-dark btn-sm" onclick="startLight()">Лёгкая (4 упр.)</button></div><div class="gap8"></div><div class="btn-row">
       <button class="btn btn-dark btn-sm" onclick="go('#/recover')">Восстановиться</button></div>
       <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="askManual()">Выбрать тренировку вручную</button></div></div>`;
   }
@@ -955,7 +970,7 @@ function renderHome() {
       <div class="stat"><div class="num" style="${weekSkips ? 'color:var(--bad)' : ''}">${weekSkips}</div><div class="lbl">Пропусков · нед</div></div>
       <div class="stat"><div class="num acc">${recs}</div><div class="lbl">Рекорды · 30 дн</div></div>
     </div>
-    ${deloadCard()}${monthBanner()}
+    ${deloadCard()}${monthBanner()}${homeGoalHtml()}
     <div class="section-h"><div class="eyebrow">Неделя · нажми на день</div><a class="eyebrow acc" style="text-decoration:none" href="#/cal">Календарь месяца ›</a></div>
     <div class="cal">${cal}</div>
     <div class="section-h"><div class="eyebrow">Все тренировки</div><a class="eyebrow" style="text-decoration:none" href="#/lib">Изменить</a></div>
@@ -976,6 +991,7 @@ function askManual() {
   modal(`<h2>Выбери тренировку</h2><div class="list">
     ${progs().map((p) => `<button class="btn btn-dark" onclick="closeModal();startProgram('${p.id}')">${esc(p.name)}</button>`).join('')}
     <button class="btn btn-dark" onclick="closeModal();startLight()">${LIGHT}</button>
+    <button class="btn btn-dark" onclick="closeModal();go('#/gen')">🎲 Собрать микс под себя</button>
     <button class="btn btn-ghost" onclick="closeModal()">Отмена</button></div>`);
 }
 function workoutRow(w) {
@@ -986,7 +1002,7 @@ function workoutRow(w) {
     <div class="r">${(w.records || []).length ? `<span class="chip2 acc">${w.records.length} PR</span>` : ''}</div></button>`;
 }
 function renderRecover() {
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="ttl">Восстановление</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="ttl">Восстановление</div></div></div>
   <div class="pad"><div class="note acc-b"><b>Сегодня можно восстановиться.</b> Без тяжёлой нагрузки — это тоже часть прогресса.</div>
   <div class="lab">Варианты</div><div class="list">${RECOVERY.map((r, k) => `<div class="row"><div class="mark">${k + 1}</div><div class="mid"><div class="t">${r}</div></div></div>`).join('')}</div>
   <div class="gap14"></div><button class="btn btn-ghost" onclick="startLight()">Всё же лёгкая тренировка</button><div class="gap24"></div></div>`);
@@ -1000,7 +1016,7 @@ function renderAnalysis() {
   const body = S.get('body', []).filter((b) => b.w);
   const bNow = body.length ? body[body.length - 1] : null;
   const bWeek = body.filter((b) => new Date(b.d) < days[0]).pop();
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="ttl">Анализ недели</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="ttl">Анализ недели</div></div></div>
   <div class="pad">
     <div class="stat-row"><div class="stat"><div class="num">${ws.length}</div><div class="lbl">Тренировок</div></div>
     <div class="stat"><div class="num">${sets}</div><div class="lbl">Подходов</div></div>
@@ -1094,33 +1110,40 @@ function renderExercise() {
   let runMax = Math.max(pr, 0);
   const setsHtml = x.sets.map((s, j) => {
     const isPr = pr > 0 && +s.w > runMax; if (+s.w > runMax) runMax = +s.w;
-    return `<div class="set"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${s.e ? `<span class="rpe e${s.e}">${FEEL_E[s.e]}</span>` : ''}${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
+    return `<div class="set" data-j="${j}"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${s.e ? `<span class="rpe e${s.e}">${FEEL_E[s.e]}</span>` : ''}${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
   }).join('') + (lastHere ? `<div class="rate"><span>Как подход №${k}?</span>${[1, 2, 3].map((e) => `<button class="e${e} ${lastHere.e === e ? 'on' : ''}" onclick="rateSet(${k - 1},${e})">${FEEL_E[e]}</button>`).join('')}</div>` : '');
   const modeHtml = a.mode ? `<div class="note" style="border-left:3px solid #7AA2F7;margin-top:8px">${a.mode === 'deload' ? 'Разгрузочная неделя' : 'Облегчённый день'}: вес поставлен на ~85%. Не до отказа — оставляй 3–4 повтора в запасе.</div>` : '';
   const full = k >= st.sets;
   const photo = info.photo;
   view(`${wkTop(x.name, '#/w', `Упражнение ${a.cur + 1} / ${a.list.length}`)}
-  <div class="ex-hero ${photo ? '' : 'nophoto'}" style="${bg(photo)}">${info.photo2 ? `<div class="f2" style="${bg(info.photo2)}"></div>` : ''}<span class="chip">${esc(x.muscle || info.muscle || '')}</span></div>
+  <div class="ex-hero ${photo ? '' : 'nophoto'}" style="${bg(photo)}" onclick="techCur()">${info.photo2 ? `<div class="f2" style="${bg(info.photo2)}"></div>` : ''}<span class="chip">${esc(x.muscle || info.muscle || '')}</span><span class="play-b">▶ Техника</span></div>
+  ${a.list.length > 1 ? `<div class="ex-dots">${a.list.map((y, j) => `<i class="${j === a.cur ? 'on' : y.st === 'done' ? 'dn' : ''}"></i>`).join('')}</div>` : ''}
   <div class="pad">
+    ${!S.get('swipeHint', 0) && a.list.length > 1 ? '<div class="faint center" style="font-size:12px;margin:-6px 0 10px">← Свайпни, чтобы перейти к соседнему упражнению →</div>' : ''}
     ${ssHtml}${noteHtml}${prevHtml}${a.mode ? modeHtml : sugHtml + plateauHtml(x.name)}${liveTip ? `<div class="note acc-b" style="margin-top:8px">${liveTip}</div>` : ''}
     ${x.target ? `<div class="note acc-b" style="margin-top:8px">Пресс · цель <b>${esc(x.target)}</b>${/сек/.test(x.target) ? '<br><span class="faint">В поле «Повторы» записывай секунды удержания, вес — 0.</span>' : ''}</div>` : ''}
-    <div class="lab">Подходы · ${k} / ${st.sets} · цель ${x.target ? esc(x.target) : goalOf(x.name) + ' повт.'}</div>
+    <div class="lab lab-row"><span>Подходы · ${k} / ${st.sets} · цель ${x.target ? esc(x.target) : goalOf(x.name) + ' повт.'}</span><a onclick="restModal()">отдых ${restLbl(restOf(x.name))} ✎</a></div>
+    ${!k && !x.abs ? warmHintHtml(x.name, pw) : ''}
     <div class="sets">${setsHtml || '<div class="faint" style="font-size:13px">Ещё ни одного подхода</div>'}</div>
     <div class="inputs">
       <div class="stepper"><div class="l">Вес, кг</div><div class="ctl"><button onclick="bump('inW',-${st.step})">−</button><input id="inW" type="text" inputmode="decimal" autocomplete="off" value="${pw === '' ? '' : +pw}" placeholder="0"><button onclick="bump('inW',${st.step})">+</button></div></div>
       <div class="stepper"><div class="l">Повторы</div><div class="ctl"><button onclick="bump('inR',-1)">−</button><input id="inR" type="text" inputmode="numeric" autocomplete="off" value="${pr_r}" placeholder="0"><button onclick="bump('inR',1)">+</button></div></div>
     </div>
     <div class="gap8"></div>
-    <button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход (сверх плана)' : `Записать подход ${k + 1} / ${st.sets}`}</button>
+    ${lastHere ? `<div class="btn-row" style="grid-template-columns:2fr 1fr"><button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход' : `Записать ${k + 1} / ${st.sets}`}</button><button class="btn btn-dark" onclick="repeatSet()">↻ ${fmtW(+lastHere.w)}×${lastHere.r}</button></div>`
+      : `<button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход (сверх плана)' : `Записать подход ${k + 1} / ${st.sets}`}</button>`}
     <div class="gap8"></div>
-    <div class="btn-row" style="grid-template-columns:1fr 1fr 1fr"><button class="btn btn-ghost btn-sm" onclick="startRest(${st.rest})">⏱ ${st.rest} с</button><button class="btn btn-ghost btn-sm" onclick="platesModal()">Блины</button><button class="btn btn-ghost btn-sm" onclick="editNote()">Заметка</button></div>
+    <div class="btn-row btn-row3"><button class="btn btn-ghost btn-sm" onclick="startRest(${restOf(x.name)})">⏱ ${restLbl(restOf(x.name))}</button><button class="btn btn-ghost btn-sm" onclick="platesModal()">Блины</button><button class="btn btn-ghost btn-sm" onclick="editNote()">Заметка</button></div>
     <div class="gap8"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="swapExModal(${a.cur})">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="go('#/ex/${encodeURIComponent(x.name)}')">История и графики</button></div>
-    <details class="tech"><summary>Техника выполнения</summary><div class="b">${esc(info.desc || 'Описание не добавлено.')}<div class="gap14"></div>
-      <button class="btn btn-dark btn-sm" onclick="openUrl('${esc(ytUrl(info)).replace(/'/g, '%27')}')">▶ Видео техники на YouTube</button></div></details>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="techCur()">▶ Техника: анимация, мышцы, видео</button>
   </div>
   <div class="wk-foot raised"><div class="btn-row" style="grid-template-columns:2fr 1fr">
     <button class="btn ${full ? 'btn-primary' : 'btn-dark'}" onclick="finishExercise()">${grp.length > 1 ? 'Закончить суперсет' : 'Закончить упражнение'}</button>
     <button class="btn btn-ghost" onclick="skipExercise()">Пропустить</button></div></div>`);
+}
+function repeatSet() {
+  const a = active(); if (!a || a.cur == null) return; const x = a.list[a.cur], l = x.sets[x.sets.length - 1]; if (!l) return;
+  $('#inW').value = +l.w; $('#inR').value = l.r; recordSet();
 }
 function bump(id, d) {
   const el = $('#' + id); const v = num(el.value);
@@ -1265,6 +1288,7 @@ function renderDone(id) {
     <div class="gap24"></div>${w.rec ? `<div class="note" style="font-size:15px;border-left:3px solid #3aa6a0">${w.recKind === 'back' ? '<b>С возвращением!</b> Первая тренировка после перерыва — самая важная, и она сделана. Сегодняшние веса — точка старта: мышцы помнят нагрузку, и уже через пару недель ты вернёшься к прежним цифрам. Первые дни возможна крепатура — это нормально.' : 'Восстановление засчитано. Лёгкий день — тоже часть прогресса: тело получило движение и кровоток без лишней нагрузки.'}</div>` : `<div class="note ${tier === 'perfect' ? 'good' : tier === 'good' ? 'acc' : 'bad'}-b" style="font-size:15px">${pick(FINISH[tier])}</div>`}
     ${w.abs === 'done' ? `<div class="gap8"></div><div class="note good-b">Пресс сделан · серия: <b>${absStreak()}</b> подряд</div>` : w.abs === 'skip' ? `<div class="gap8"></div><div class="note bad-b">Пресс сегодня пропущен — в следующий раз не забудь</div>` : ''}
     ${w.records.length ? `<div class="lab">Новые рекорды</div><div class="note good-b">${w.records.map((n) => `<b>${esc(n)}</b> — ${fmtW(maxOf(w.list.find((x) => x.name === n).sets))} кг`).join('<br>')}</div>` : ''}
+    ${doneExtrasHtml(w)}
     <div class="lab">Лучшие результаты сегодня</div>
     <div class="list">${done.map((x) => `<div class="row"><div class="th" style="${bg(photoOf(x.name))}"></div><div class="mid"><div class="t">${esc(x.name)}</div><div class="s">${x.sets.map(setStr).join(' · ')}</div></div><div class="r"><div class="big">${fmtW(+bestSet(x.sets).w)}</div><div class="s faint" style="font-size:10px">кг × ${bestSet(x.sets).r}</div></div></div>`).join('')}</div>
     <div class="gap14"></div><div class="note center">${pick(MOTIVATION)}</div>
@@ -1294,7 +1318,7 @@ function motCard(it) {
   const isNew = it.m && it.m === curMonth();
   return `<div class="mot"><div class="mot-k">${ic} ${kn}${isNew ? ` · <span class="acc">новое в ${MON_RU[+it.m.slice(5) - 1]}</span>` : ''}</div>
     <h2 style="margin:10px 0 10px;font-size:24px">${esc(it.t)}</h2><div class="mot-x">${esc(it.x)}</div></div>
-    <div class="gap14"></div><div class="btn-row" style="grid-template-columns:1fr 1fr 1fr">
+    <div class="gap14"></div><div class="btn-row btn-row3">
       <button class="btn btn-ghost btn-sm" onclick="favMotiv(${it.id})">${fav ? '♥ В избранном' : '♡ Сохранить'}</button>
       <button class="btn btn-dark btn-sm" onclick="showMotiv()">Ещё одну</button>
       <button class="btn btn-primary btn-sm" onclick="closeModal()">Спасибо</button></div>`;
@@ -1310,7 +1334,7 @@ function renderMotivList() {
   const st = motState(), all = motAll();
   const list = (_motTab === 'fav' ? all.filter((x) => st.fav.includes(x.id)) : all.filter((x) => st.seen.includes(x.id))).slice().reverse();
   const next = (window.MOTIV || []).filter((x) => x.m && x.m > curMonth()).map((x) => x.m).sort()[0];
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Мотивация</div><div class="ttl">Прочитано ${new Set(st.seen).size} из ${all.length}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Мотивация</div><div class="ttl">Прочитано ${new Set(st.seen).size} из ${all.length}</div></div></div>
   <div class="pad" style="padding-top:4px">
     ${next ? `<div class="faint" style="font-size:12px">Новый набор откроется 1 ${['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][+next.slice(5) - 1]}.</div><div class="gap8"></div>` : ''}
     <button class="btn btn-primary btn-sm" onclick="showMotiv()">Показать новую карточку</button>
@@ -1341,13 +1365,15 @@ function renderProgress() {
     <div class="gap8"></div>
     <button class="row" onclick="go('#/body')"><div class="mark">⚖</div><div class="mid"><div class="t">Вес тела и замеры</div><div class="s">${lb ? `${lb.w ? fmtW(lb.w) + ' кг · ' : ''}${dShort(lb.d)}` : 'Добавь первую запись'}</div></div><div class="r faint">›</div></button>
     <button class="row" onclick="go('#/motiv')"><div class="mark">🔥</div><div class="mid"><div class="t">Мотивация</div><div class="s">Прочитано ${new Set(motState().seen).size} из ${motAll().length} · избранное ${motState().fav.length}</div></div><div class="r faint">›</div></button>
+    <button class="row" onclick="go('#/goals')"><div class="mark">◎</div><div class="mid"><div class="t">Цели</div><div class="s">${goalsSummary()}</div></div><div class="r faint">›</div></button>
+    <button class="row" onclick="go('#/ach')"><div class="mark">🏅</div><div class="mid"><div class="t">Достижения и серии</div><div class="s">${achSummary()}</div></div><div class="r faint">›</div></button>
     <button class="row" onclick="go('#/month')"><div class="mark">★</div><div class="mid"><div class="t">Итог месяца</div><div class="s">Сила, тоннаж, рекорды, пропуски, самочувствие</div></div><div class="r faint">›</div></button>
     <button class="row" onclick="go('#/cal')"><div class="mark">▦</div><div class="mid"><div class="t">Календарь и пропуски</div><div class="s">Месяц: тренировки, пропуски с причинами, дисциплина</div></div><div class="r faint">›</div></button>
-    ${muscleHtml()}${plateauListHtml(recs.map((o) => o.n))}
+    ${weeklyHtml()}${muscleHtml()}${plateauListHtml(recs.map((o) => o.n))}
     <div class="lab">История весов по упражнениям</div>
     <div class="list">${recRows || '<div class="empty">Заверши первую тренировку — здесь появятся веса и рекорды</div>'}</div>
     <div class="lab">Все тренировки</div>
-    <div class="list">${ws.map(workoutRow).join('') || '<div class="empty">Пока пусто</div>'}</div>
+    <div class="list">${ws.slice(0, 10).map(workoutRow).join('') || '<div class="empty">Пока пусто</div>'}${ws.length > 10 ? `<div id="moreWs" style="display:none" class="list">${ws.slice(10).map(workoutRow).join('')}</div><button class="btn btn-ghost btn-sm" onclick="$('#moreWs').style.display='flex';this.remove()">Показать все (${ws.length})</button>` : ''}</div>
     <div class="gap24"></div></div>`);
 }
 // ---------- баланс по мышцам ----------
@@ -1440,7 +1466,7 @@ function renderMonth(q) {
   else if (down.length && feelAvg != null && feelAvg < 3) verdict = 'Сила просела, и самочувствие было слабым. Подтяни сон — и подумай о разгрузочной неделе.';
   else if (down.length) verdict = 'Есть просадки. Проверь сон и питание; если застой держится — разгрузочная неделя.';
   else verdict = 'Стабильный месяц. Для роста добавляй вес, как только выполняешь цель повторов.';
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Итог месяца</div><div class="ttl">${MONTHS[m - 1]} ${y}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Итог месяца</div><div class="ttl">${MONTHS[m - 1]} ${y}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="go('#/month?${prevYm}')">‹ ${MONTHS[new Date(y, m - 2, 1).getMonth()]}</button>${isCur ? '<span></span>' : `<button class="btn btn-ghost btn-sm" onclick="go('#/month?${nextYm}')">${MONTHS[new Date(y, m, 1).getMonth()]} ›</button>`}</div>
     <div class="gap14"></div><div class="note acc-b" style="font-size:15px">${verdict}</div>
@@ -1503,7 +1529,7 @@ function renderExHistory(name) {
 }
 function renderWorkoutDetail(id) {
   const w = hist().find((x) => x.id === id); if (!w) return go('#/progress');
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="note">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ Возвращение после перерыва' : 'Восстановительная тренировка'}</span><br>` : ''}Длительность <b>${w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '—'}</b> · выполнено <b>${w.list.filter((x) => x.st === 'done').length} из ${w.list.length}</b>${w.imported ? ' · перенесено из Telegram-бота' : ''}${isSwap(w) ? `<br>Замена: по плану была «${esc(w.plan.name)}»` : ''}</div>
     <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}</div>
@@ -1580,12 +1606,13 @@ function renderBody() {
   const wpts = body.filter((b) => b.w).map((b) => ({ x: dShort(b.d), y: +b.w }));
   const today = isoDay();
   const cur = body.find((b) => b.d === today) || {};
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="ttl">Вес тела и замеры</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="ttl">Вес тела и замеры</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="field" style="margin-top:0"><label>Дата</label><input id="bD" type="date" value="${today}" onchange="fillBody(this.value)"></div>
     <div class="inputs" style="margin-top:4px">${BODY_F.map(([k, l, u]) => `<div class="field" style="margin-top:8px"><label>${l}, ${u}</label><input id="b_${k}" type="text" inputmode="decimal" value="${cur[k] ?? ''}" placeholder="${last[k] ? fmtW(last[k]) : ''}"></div>`).join('')}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="saveBody()">Сохранить</button>
     ${wpts.length ? `<div class="lab">Вес тела, кг</div><div class="chart">${chartSvg(wpts, '#7AA2F7')}</div>` : ''}
+    ${bodyPhotosHtml()}
     <div class="lab">История</div>
     <div class="list">${body.slice().reverse().map((b) => `<div class="row"><div class="mid"><div class="t">${dFull(b.d)}</div><div class="s">${BODY_F.filter(([k]) => b[k]).map(([k, l, u]) => `${l} ${fmtW(b[k])} ${u}`).join(' · ')}</div></div><button class="mini" onclick="delBody('${b.d}')">×</button></div>`).join('') || '<div class="empty">Пока нет записей. Взвешивайся утром натощак — так цифры честнее.</div>'}</div>
     <div class="gap24"></div></div>`);
@@ -1614,7 +1641,8 @@ function renderLib() {
   <div class="pad" style="padding-top:4px">
     <div class="lab" style="margin-top:8px">Тренировки · ${ps.length}</div>
     <div class="list">${ps.map((p) => { const ex = progEx(p); const days = sc.map((v, k) => (v === p.id ? DOW[k] : '')).filter(Boolean); return `<button class="row" onclick="go('#/prog/${p.id}')"><div class="th" style="${bg(ex[0] && ex[0].photo)}"></div><div class="mid"><div class="t">${esc(p.name)}</div><div class="s">${ex.length} упр.${p.items.some((i) => i.ss) ? ' · суперсеты' : ''}${days.length ? ' · ' + days.join(', ') : ''}</div></div><div class="r faint">›</div></button>`; }).join('')}</div>
-    <div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="newProgram()">+ Новая тренировка</button>
+    <div class="gap8"></div><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/tpl')">📋 Готовые программы</button><button class="btn btn-dark btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button></div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="newProgram()">+ Новая тренировка с нуля</button>
     <div class="lab">Все упражнения · ${all.length}</div>
     <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/db')">🔍 Из базы (${DB().length})</button><button class="btn btn-dark btn-sm" onclick="go('#/lib/new')">+ Своё</button></div><div class="gap8"></div>
     <div class="list">${all.map((e) => { const ip = inProgs(e.id); return `<button class="row" onclick="go('#/lib/${e.id}')"><div class="th" style="${bg(e.photo)}"></div>
@@ -1634,19 +1662,18 @@ function createProgram() {
 function renderProgEdit(id) {
   const p = progById(id); if (!p) return go('#/lib');
   const ex = progEx(p);
-  const rows = ex.map((e, k) => `
-    <div class="row"><div class="th" style="${bg(e.photo)}"></div><div class="mid" onclick="go('#/lib/${e.id}')"><div class="t">${k + 1}. ${esc(e.name)}</div><div class="s">${esc(e.muscle)}</div></div>
-      <button class="mini" ${k === 0 ? 'disabled style="opacity:.3"' : ''} onclick="progMove('${id}',${k},-1)">↑</button>
-      <button class="mini" ${k === ex.length - 1 ? 'disabled style="opacity:.3"' : ''} onclick="progMove('${id}',${k},1)">↓</button>
+  const rows = ex.map((e, k) => `<div class="pi">
+    <div class="row"><div class="drag-h">≡</div><div class="th" style="${bg(e.photo)}" onclick="techModal(null,'${e.id}')"></div><div class="mid" onclick="go('#/lib/${e.id}')"><div class="t">${k + 1}. ${esc(e.name)}</div><div class="s">${esc(e.muscle)}</div></div>
       <button class="mini" onclick="progRemove('${id}',${k})">×</button></div>
-    ${k < ex.length - 1 ? `<button class="ss-link ${e.ss ? 'on' : ''}" onclick="progSs('${id}',${k})">${e.ss ? '⛓ суперсет со следующим · разъединить' : '＋ суперсет со следующим'}</button>` : ''}`).join('');
+    ${k < ex.length - 1 ? `<button class="ss-link ${e.ss ? 'on' : ''}" onclick="progSs('${id}',${k})">${e.ss ? '⛓ суперсет со следующим · разъединить' : '＋ суперсет со следующим'}</button>` : ''}</div>`).join('');
   const days = sched().map((v, k) => (v === id ? DOW[k] : '')).filter(Boolean);
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/lib')">←</button><div class="mid"><div class="eyebrow">Тренировка</div><div class="ttl">${esc(p.name)}</div></div></div>
   <div class="pad" style="padding-top:4px">
     <div class="field" style="margin-top:0"><label>Название</label><input id="pName" value="${esc(p.name)}" onchange="progRename('${id}',this.value)"></div>
     <div class="faint" style="font-size:12px;margin-top:8px">${days.length ? 'В расписании: ' + days.join(', ') : 'Не стоит в расписании — назначь день в «Настройках»'}</div>
     <div class="lab">Упражнения · ${ex.length}</div>
-    <div class="list">${rows || '<div class="faint" style="font-size:13px">Пусто — добавь упражнения</div>'}</div>
+    ${ex.length > 1 ? '<div class="faint" style="font-size:11px;margin:-4px 0 8px">Зажми ≡ и тащи, чтобы поменять порядок. Нажми на фото — техника.</div>' : ''}
+    <div class="list prog-list" data-pid="${id}">${rows || '<div class="faint" style="font-size:13px">Пусто — добавь упражнения</div>'}</div>
     <div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="progAddModal('${id}')">+ Добавить упражнение</button>
     <div class="gap14"></div><button class="btn btn-primary" onclick="startProgram('${id}')">Начать эту тренировку</button>
     <div class="gap24"></div><button class="btn btn-danger btn-sm" onclick="progDelete('${id}')">Удалить тренировку</button><div class="gap24"></div></div>`);
@@ -1700,6 +1727,7 @@ function renderEdit(arg) {
     <div class="field"><label>Мышечная группа</label><input id="fMuscle" value="${esc(e.muscle)}" placeholder="Грудь, спина, бицепс…"></div>
     <div class="field"><label>В тренировках</label><div class="seg" id="fProgs">${ps.map((p) => `<button class="${member(p) ? 'on' : ''}" data-id="${p.id}" onclick="this.classList.toggle('on')">${esc(p.name)}</button>`).join('')}</div></div>
     <div class="field"><label>Цель повторов (для подсказки прибавки)</label><input id="fGoal" type="text" inputmode="numeric" value="${esc(e.goal || '')}" placeholder="По умолчанию ${settings().goal}"></div>
+    <div class="field"><label>Отдых между подходами</label>${restSegHtml(e.rest || '', 'fRest')}</div>
     <div class="field"><label>Заметка</label><textarea id="fNote" placeholder="Сиденье на 4, хват узкий…">${esc(e.note || '')}</textarea></div>
     <div class="field"><label>Техника</label><textarea id="fDesc" placeholder="Как правильно выполнять">${esc(e.desc)}</textarea></div>
     <div class="field"><label>Ссылка на видео (необязательно)</label><input id="fYt" value="${esc(e.yt)}" placeholder="Пусто — поиск на YouTube по названию"></div>
@@ -1735,7 +1763,7 @@ function saveEx(id, forProg) {
   if (!e) { e = { id: uid('x') }; all.push(e); }
   const goal = Math.round(num($('#fGoal').value));
   if ((e.photo || '') !== (_editPhoto || '')) e.photo2 = '';
-  Object.assign(e, { name, muscle: $('#fMuscle').value.trim(), desc: $('#fDesc').value.trim(), note: $('#fNote').value.trim(), yt: $('#fYt').value.trim(), photo: _editPhoto || '', goal: goal > 0 ? goal : '' });
+  Object.assign(e, { name, muscle: $('#fMuscle').value.trim(), desc: $('#fDesc').value.trim(), note: $('#fNote').value.trim(), yt: $('#fYt').value.trim(), photo: _editPhoto || '', goal: goal > 0 ? goal : '', rest: +(($('#fRest .on') || {}).dataset || {}).v || '' });
   S.set('lib', all);
   // членство в тренировках
   const want = new Set([...document.querySelectorAll('#fProgs button.on')].map((b) => b.dataset.id));
@@ -1820,7 +1848,7 @@ function renderDbItem(arg) {
   const have = lib().find((x) => x.src === e.id);
   const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(e.ru + ' техника');
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/db${p ? '?p=' + p : ''}')">←</button><div class="mid"><div class="eyebrow">${esc(CAT_RU[e.cat] || e.cat || '')}</div><div class="ttl">${esc(e.ru)}</div></div></div>
-  <div class="ex-hero" style="${bg(dbImg(e.k, 0))}">${e.im > 1 ? `<div class="f2" style="${bg(dbImg(e.k, 1))}"></div>` : ''}<span class="chip">${esc(musRu(e.m))}</span></div>
+  <div class="ex-hero" style="${bg(dbImg(e.k, 0))}" onclick="techModal(${e.k})"><span class="play-b">▶ Техника</span>${e.im > 1 ? `<div class="f2" style="${bg(dbImg(e.k, 1))}"></div>` : ''}<span class="chip">${esc(musRu(e.m))}</span></div>
   <div class="pad">
     <div class="faint" style="font-size:12px">${esc(e.n)}</div>
     <div class="chips" style="margin-top:10px">${e.m.map((m) => `<span class="chip2 acc">${esc(MUS_RU[m] || m)}</span>`).join('')}${e.s.map((m) => `<span class="chip2">${esc(MUS_RU[m] || m)}</span>`).join('')}</div>
@@ -1857,9 +1885,12 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.20.1';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.20.1': ['Кнопка «Назад» на телефоне с экранов «Цели», «Достижения», «Итог месяца», «Готовые программы» и «Собери микс» возвращает на предыдущий экран, а не на главную'],
+  '1.20': ['Цели: «жим 100 кг к марту» или вес тела — полоска прогресса и прогноз даты по твоему темпу («Прогресс» → «Цели»)', 'Достижения и серии недель без пропусков — 27 наград, новые показываются в итогах тренировки', 'Свой отдых для каждого упражнения: на тренировке «отдых … ✎» над подходами', 'Разминочные подходы: лесенка 40–60–80% к рабочему весу с раскладкой блинов', 'График по неделям на «Прогрессе»: тоннаж, рост силы и число тренировок', 'Фото прогресса тела рядом с замерами и сравнение «было / стало»', 'Настройки разбиты на группы, главная компактнее, кнопки больше не обрезаются, названия без капса'],
+  '1.19': ['Готовые программы: фулбади, верх/низ, тяни-толкай-ноги, сила, дома с гантелями — в одно касание вместе с расписанием', '«Собери микс»: выбираешь мышцы, инвентарь и время — приложение подбирает тренировку, менее нагруженные мышцы первыми', 'Экран техники: плавная анимация движения, пауза и скорость, схема работающих мышц, видео. Нажми на картинку упражнения', 'Свайп влево/вправо на тренировке — соседнее упражнение, свайп подхода влево — удалить', 'Кнопка «↻» повторяет прошлый подход в одно касание', 'Порядок упражнений в тренировке — перетаскиванием за ≡', 'Лёгкая вибрация на нажатия (выключается в настройках)'],
   '1.18.1': ['Самочувствие: выбор цифр сна и энергии больше не мерцает — окно не перерисовывается целиком'],
   '1.18': ['Оценка подхода: «легко / норм / на пределе» — подсказка веса учитывает, насколько было тяжело', 'Застой: если 3 тренировки нет роста, приложение предложит сменить схему или упражнение', 'Разгрузочная неделя: после 6 недель нагрузки или застоя — неделя на ~85% веса', 'Самочувствие перед тренировкой: сон и энергия; если всё плохо — облегчённый вариант', 'Нагрузка по мышцам за неделю и итог месяца — во вкладке «Прогресс»'],
   '1.17': ['Подходы можно исправить и в завершённой тренировке: «Прогресс» → тренировка → ✎ у упражнения', 'Рекорды и графики пересчитываются после правки', '1ПМ больше не раздувается: подходы больше 12 повторов считаются как 12 (формула на многоповторке врёт)'],
@@ -1946,45 +1977,56 @@ function autoCheckUpdate() {
 }
 
 // ---------- НАСТРОЙКИ ----------
+function setGrp(id) { const o = S.get('setOpen', {}); o[id] = !o[id]; S.set('setOpen', o); renderSettings(); }
 function renderSettings() {
-  const sc = sched(), st = settings(), ps = progs();
+  const sc = sched(), st = settings(), ps = progs(), open = S.get('setOpen', {});
   const opts = [...ps.map((p) => [p.id, p.name]), ['rest', 'Отдых'], ['analysis', 'Анализ']];
   const seg = (key, vals, fmt) => `<div class="seg">${vals.map((v) => `<button class="${st[key] === v ? 'on' : ''}" onclick='setSetting("${key}",${JSON.stringify(v)})'>${fmt ? fmt(v) : v}</button>`).join('')}</div>`;
+  const grp = (id, ic, title, sub, body) => `<div class="sgrp ${open[id] ? 'open' : ''}"><button class="sgrp-h" onclick="setGrp('${id}')"><span class="ic">${ic}</span><span class="mid"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev">›</span></button>${open[id] ? `<div class="sgrp-b">${body}</div>` : ''}</div>`;
   let used = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); used += k.length + (localStorage.getItem(k) || '').length; } } catch {}
+  const restF = (v) => (v < 120 ? v + ' с' : String(v / 60).replace('.', ',') + ' мин');
+  const schedSub = DOW.map((d, i) => sc[i] === 'rest' || sc[i] === 'analysis' ? '' : d).filter(Boolean).join(', ') || 'нет тренировок';
+  const upd = updState();
   view(`<div class="topbar"><div class="wordmark">НАСТРОЙКИ</div></div>
   <div class="pad" style="padding-top:4px">
-    <div class="lab">Расписание недели</div>
-    ${DOW.map((d, i) => `<div class="sched-row"><span class="d">${d}</span><select onchange="setSched(${i},this.value)">${opts.map(([v, l]) => `<option value="${v}" ${v === sc[i] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
-    <div class="lab">Напоминание в дни тренировок</div>
-    ${seg('remind', [true, false], (v) => (v ? 'Включено' : 'Выключено'))}
-    ${st.remind ? `<div class="field"><label>Время напоминания</label><input type="time" value="${esc(st.remindTime)}" onchange="setSetting('remindTime',this.value)"></div>` : ''}
-    ${NATIVE() ? '' : '<div class="faint" style="font-size:12px;margin-top:6px">Напоминания работают только в приложении на телефоне.</div>'}
-    ${NATIVE() ? `<div class="lab">Уведомления</div><div id="notifBox">${notifBoxHtml()}</div>` : ''}
-    <div class="lab">Таймер отдыха между подходами</div>${seg('rest', [60, 90, 120, 150, 180, 240], (v) => (v < 120 ? v + ' с' : String(v / 60).replace('.', ',') + ' мин'))}
-    <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
-    <div class="lab">Вибрация в конце отдыха</div>${seg('vibe', ['short', 'long'], (v) => (v === 'short' ? 'Короткая' : 'Длинная (если в кармане)'))}
-    <div class="lab">Пресс в конце тренировки</div>${seg('abs', [true, false], (v) => (v ? 'Напоминать' : 'Не напоминать'))}
-    <div class="lab">Самочувствие перед тренировкой</div>${seg('feel', [true, false], (v) => (v ? 'Спрашивать' : 'Не спрашивать'))}
-    <div class="lab">Советовать разгрузочную неделю</div>${seg('deloadTip', [true, false], (v) => (v ? 'Да' : 'Нет'))}
-    <div class="lab">Мотивация после тренировки</div>${seg('motiv', [true, false], (v) => (v ? 'Показывать' : 'Не показывать'))}
-    <div class="lab">Подходов в упражнении</div>${seg('sets', [2, 3, 4, 5])}
-    <div class="lab">Цель повторов (подсказка прибавки веса)</div>${seg('goal', [6, 8, 10, 12, 15])}
-    <div class="lab">Шаг веса (кнопки − / + и прибавка)</div>${seg('step', [1, 1.25, 2.5, 5], (v) => fmtW(v) + ' кг')}
-    <div class="lab">Разминка перед тренировкой</div>${seg('warmup', [true, false], (v) => (v ? 'Обязательна' : 'Не спрашивать'))}
-    <div class="lab">Автокопия в «Загрузки/IRON»</div>${seg('autoBackup', ['each', 'week', 'off'], (v) => ({ each: 'После каждой тренировки', week: 'Раз в неделю', off: 'Выключена' })[v])}
-    <div class="faint" style="font-size:12px;margin-top:6px">Последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не было'}</div>
-    <div class="lab">Версия и обновления</div>
-    <div class="note">Установлена версия <b>${APP_VERSION}</b>${updState().last ? `<br><span class="faint">Проверено: ${new Date(updState().last).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
-      ${updState().avail ? `<br><b class="acc">Доступна версия ${esc(updState().avail.ver)}</b>` : ''}</div>
-    <div class="gap8"></div>${updState().avail ? `<button class="btn btn-primary" onclick="updateModal()">Обновить до ${esc(updState().avail.ver)}</button>` : `<button class="btn btn-dark" onclick="checkUpdate(true)">Проверить обновление</button>`}
-    <div class="gap8"></div>${seg('autoUpd', [true, false], (v) => (v ? 'Проверять раз в день' : 'Только вручную'))}
-    <div class="lab">Журнал ошибок</div>${errBoxHtml()}
-    <div class="lab">Данные</div>
-    <div class="note">Все тренировки и веса хранятся только на этом телефоне, интернет не нужен. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают. Занято ≈ ${Math.round(used / 1024)} КБ.</div>
-    <div class="gap8"></div><button class="btn btn-dark" onclick="exportCSV()">Экспорт журнала в Excel</button>
-    <div class="gap8"></div><button class="btn btn-dark" onclick="backupExport()">Резервная копия сейчас</button>
-    <div class="gap8"></div><button class="btn btn-ghost" onclick="backupImport()">Восстановить из копии</button>
-    <div class="gap8"></div><button class="btn btn-danger btn-sm" onclick="resetAll()">Стереть всю историю</button>
+    ${grp('sched', '▦', 'Расписание и напоминания', `Тренировки: ${schedSub}${st.remind ? ' · напоминание в ' + esc(st.remindTime) : ''}`, `
+      ${DOW.map((d, i) => `<div class="sched-row"><span class="d">${d}</span><select onchange="setSched(${i},this.value)">${opts.map(([v, l]) => `<option value="${v}" ${v === sc[i] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
+      <div class="lab">Напоминание в дни тренировок</div>
+      ${seg('remind', [true, false], (v) => (v ? 'Включено' : 'Выключено'))}
+      ${st.remind ? `<div class="field"><label>Время напоминания</label><input type="time" value="${esc(st.remindTime)}" onchange="setSetting('remindTime',this.value)"></div>` : ''}
+      ${NATIVE() ? '' : '<div class="faint" style="font-size:12px;margin-top:6px">Напоминания работают только в приложении на телефоне.</div>'}
+      ${NATIVE() ? `<div class="lab">Уведомления</div><div id="notifBox">${notifBoxHtml()}</div>` : ''}`)}
+    ${grp('train', '⏱', 'Тренировка', `${st.sets} подхода · цель ${st.goal} повт. · шаг ${fmtW(st.step)} кг · отдых ${restF(st.rest)}`, `
+      <div class="lab" style="margin-top:4px">Таймер отдыха между подходами</div>${seg('rest', [60, 90, 120, 150, 180, 240], restF)}
+      <div class="faint" style="font-size:12px;margin-top:6px">Это значение по умолчанию. Для отдельного упражнения отдых меняется прямо на тренировке: «отдых … ✎» над подходами.</div>
+      <div class="lab">Подходов в упражнении</div>${seg('sets', [2, 3, 4, 5])}
+      <div class="lab">Цель повторов (подсказка прибавки веса)</div>${seg('goal', [6, 8, 10, 12, 15])}
+      <div class="lab">Шаг веса (кнопки − / + и прибавка)</div>${seg('step', [1, 1.25, 2.5, 5], (v) => fmtW(v) + ' кг')}
+      <div class="lab">Разминка перед тренировкой</div>${seg('warmup', [true, false], (v) => (v ? 'Обязательна' : 'Не спрашивать'))}
+      <div class="lab">Разминочные подходы к рабочему весу</div>${seg('warmSets', [true, false], (v) => (v ? 'Подсказывать' : 'Не показывать'))}
+      <div class="lab">Пресс в конце тренировки</div>${seg('abs', [true, false], (v) => (v ? 'Напоминать' : 'Не напоминать'))}
+      <div class="lab">Самочувствие перед тренировкой</div>${seg('feel', [true, false], (v) => (v ? 'Спрашивать' : 'Не спрашивать'))}
+      <div class="lab">Советовать разгрузочную неделю</div>${seg('deloadTip', [true, false], (v) => (v ? 'Да' : 'Нет'))}
+      <div class="lab">Мотивация после тренировки</div>${seg('motiv', [true, false], (v) => (v ? 'Показывать' : 'Не показывать'))}`)}
+    ${grp('vibe', '〰', 'Вибрация', `Конец отдыха: ${st.vibe === 'long' ? 'длинная' : 'короткая'} · отклик ${st.haptic === false ? 'выкл' : 'вкл'}`, `
+      <div class="lab" style="margin-top:4px">Вибрация в конце отдыха</div>${seg('vibe', ['short', 'long'], (v) => (v === 'short' ? 'Короткая' : 'Длинная (если в кармане)'))}
+      <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
+      <div class="lab">Отклик вибрацией на нажатия</div>${seg('haptic', [true, false], (v) => (v ? 'Включён' : 'Выключен'))}`)}
+    ${grp('data', '⛁', 'Данные и копии', `Занято ≈ ${Math.round(used / 1024)} КБ · последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : 'не было'}`, `
+      <div class="note" style="margin-top:4px">Все тренировки и веса хранятся только на этом телефоне, интернет не нужен. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают.</div>
+      <div class="lab">Автокопия в «Загрузки/IRON»</div>${seg('autoBackup', ['each', 'week', 'off'], (v) => ({ each: 'После каждой тренировки', week: 'Раз в неделю', off: 'Выключена' })[v])}
+      <div class="faint" style="font-size:12px;margin-top:6px">Последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не было'}</div>
+      <div class="gap14"></div><button class="btn btn-dark" onclick="exportCSV()">Экспорт журнала в Excel</button>
+      <div class="gap8"></div><button class="btn btn-dark" onclick="backupExport()">Резервная копия сейчас</button>
+      <div class="gap8"></div><button class="btn btn-ghost" onclick="backupImport()">Восстановить из копии</button>
+      <div class="gap8"></div><button class="btn btn-danger btn-sm" onclick="resetAll()">Стереть всю историю</button>`)}
+    ${grp('upd', '⬆', 'Версия и обновления', `Версия ${APP_VERSION}${upd.avail ? ` · <b class="acc">доступна ${esc(upd.avail.ver)}</b>` : ''}`, `
+      <div class="note" style="margin-top:4px">Установлена версия <b>${APP_VERSION}</b>${upd.last ? `<br><span class="faint">Проверено: ${new Date(upd.last).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
+        ${upd.avail ? `<br><b class="acc">Доступна версия ${esc(upd.avail.ver)}</b>` : ''}</div>
+      <div class="gap8"></div>${upd.avail ? `<button class="btn btn-primary" onclick="updateModal()">Обновить до ${esc(upd.avail.ver)}</button>` : `<button class="btn btn-dark" onclick="checkUpdate(true)">Проверить обновление</button>`}
+      <div class="gap8"></div>${seg('autoUpd', [true, false], (v) => (v ? 'Проверять раз в день' : 'Только вручную'))}
+      <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="showChangelog()">Что нового в этой версии</button>`)}
+    ${grp('err', '⚠', 'Журнал ошибок', S.get('errlog', []).length ? `Записей: ${S.get('errlog', []).length}` : 'Ошибок не было', errBoxHtml())}
     <div class="gap24"></div><div class="faint center" style="font-size:11px">IRON ${APP_VERSION} · по мотивам fitness_bot</div><div class="gap24"></div>
   </div>`);
 }
@@ -2179,33 +2221,57 @@ document.addEventListener('pointerdown', (e) => {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, stop));
 });
 // ---------- системная кнопка «Назад» (Android) ----------
+// история переходов: «Назад» возвращает туда, откуда пришёл (Прогресс → Цели → Назад = Прогресс)
+const _hist = [location.hash || '#/'];
+const hPath = (h) => (h || '#/').split('?')[0];
+window.addEventListener('hashchange', () => {
+  const h = location.hash || '#/';
+  if (_hist.length > 1 && _hist[_hist.length - 2] === h) { _hist.pop(); return; } // вернулись назад
+  if (_hist.length && hPath(_hist[_hist.length - 1]) === hPath(h) && h.includes('?')) { _hist[_hist.length - 1] = h; return; } // листание месяцев и фильтры
+  _hist.push(h); if (_hist.length > 30) _hist.shift();
+});
+function goBack(fallback) {
+  const cur = location.hash || '#/';
+  const prev = _hist.length > 1 && _hist[_hist.length - 1] === cur ? _hist[_hist.length - 2] : null;
+  go(prev && !prev.startsWith('#/w') && !prev.startsWith('#/done') && prev !== cur ? prev : fallback);
+}
 window.__androidBack = function () {
   if (closeModal()) return;
   const h = location.hash || '#/';
   if (h.startsWith('#/ex/')) { const a = active(); go(a && a.cur != null ? '#/w/ex' : '#/progress'); return; }
   if (h.startsWith('#/lib/') && h.includes('?p=')) { go('#/prog/' + h.split('?p=')[1]); return; }
-  const map = [['#/w/ex', '#/w'], ['#/w/warm', '#/w'], ['#/w/abs', '#/w'], ['#/w', '#/'], ['#/done/', '#/'], ['#/h/', '#/progress'], ['#/body', '#/progress'], ['#/motiv', '#/progress'], ['#/lib/', '#/lib'], ['#/prog/', '#/lib']];
+  const map = [['#/w/ex', '#/w'], ['#/w/warm', '#/w'], ['#/w/abs', '#/w'], ['#/w', '#/'], ['#/done/', '#/'], ['#/h/', '#/progress'], ['#/body', '#/progress'], ['#/motiv', '#/progress'], ['#/goals', '#/progress'], ['#/ach', '#/progress'], ['#/month', '#/progress'], ['#/tpl', '#/lib'], ['#/lib/', '#/lib'], ['#/prog/', '#/lib']];
+  if (!h.startsWith('#/w') && !h.startsWith('#/done') && !h.startsWith('#/db') && !h.startsWith('#/lib/') && !h.startsWith('#/ex/') && h !== '#/') {
+    const t = map.find(([p]) => h === p || (p.endsWith('/') && h.startsWith(p)));
+    goBack(t ? t[1] : '#/'); return;
+  }
   if (h.startsWith('#/cal')) { go('#/'); return; }
   if (h.startsWith('#/db/')) { const q = h.split('?')[1]; go('#/db' + (q ? '?' + q : '')); return; }
   if (h.startsWith('#/db')) { const q = h.split('?')[1]; go(q && q.startsWith('p=') ? '#/prog/' + q.slice(2) : '#/lib'); return; }
   for (const [p, to] of map) if (h === p || (p.endsWith('/') && h.startsWith(p))) { go(to); return; }
+  // остальные экраны: туда же, куда ведёт стрелка «←» в шапке
+  const arrow = document.querySelector('#view .wk-top .ic-btn');
+  if (arrow && h !== '#/') { arrow.click(); return; }
   if (h !== '#/' && h !== '#' && h !== '') { go('#/'); return; }
   if (window.Android) Android.exit();
 };
 
 // ---------- старт ----------
-migrate();
-whatsNew();
-autoCheckUpdate();
-window.addEventListener('hashchange', route);
-route();
-tick();
-scheduleReminders();
-syncVibe();
-autoBackup(false);
-(function resume() {
-  const a = active(); const h = location.hash || '#/';
-  if (a && openIdx(a) >= 0 && a.warm >= 2 && h !== '#/w/ex') { resumeWorkout(); toast('Продолжаем: ' + a.list[openIdx(a)].name); }
-  else if (a && !h.startsWith('#/w')) toast('Есть незавершённая тренировка — она на главном экране');
-  const t = S.get('timer', null); if (t && t.end > Date.now()) nativeTimer(t);
-})();
+// запуск после загрузки всех скриптов (plus.js, more.js добавляют свои экраны)
+document.addEventListener('DOMContentLoaded', () => {
+  migrate();
+  whatsNew();
+  autoCheckUpdate();
+  window.addEventListener('hashchange', route);
+  route();
+  tick();
+  scheduleReminders();
+  syncVibe();
+  autoBackup(false);
+  (function resume() {
+    const a = active(); const h = location.hash || '#/';
+    if (a && openIdx(a) >= 0 && a.warm >= 2 && h !== '#/w/ex') { resumeWorkout(); toast('Продолжаем: ' + a.list[openIdx(a)].name); }
+    else if (a && !h.startsWith('#/w')) toast('Есть незавершённая тренировка — она на главном экране');
+    const t = S.get('timer', null); if (t && t.end > Date.now()) nativeTimer(t);
+  })();
+});
