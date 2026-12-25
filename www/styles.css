@@ -434,3 +434,8 @@ body.kb .modal { max-height: 100%; border-radius: 14px 14px 0 0; }
 .ach.pop { animation: pop .5s cubic-bezier(.2,1.6,.4,1); }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 .sgrp-b .seg button:not(.on), .sgrp-b .sched-row select, .sgrp-b .note, .sgrp-b .field input { background: var(--card-2); }
+
+/* 1.21: дополнительные упражнения в календаре */
+.cal .d { position: relative; }
+.cal .d .plus { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 9px; font-weight: 700; line-height: 1; color: var(--accent); }
+.cal .d.today .plus { color: var(--accent-ink); }

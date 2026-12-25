@@ -302,6 +302,7 @@ function newWorkout(name, items, pid, opt) {
   const pe = planFor(isoDay());
   const pp = pe.kind === 'prog' ? (pe.t === 'swap' && pe.orig && pe.orig.kind === 'prog' ? pe.orig.p : pe.p) : null;
   const a = { id: 'w' + Date.now(), type: name, pid: pid || null, plan: pp ? { pid: pp.id, name: pp.name } : null, start: new Date().toISOString(), list: buildList(items), cur: null, warm: settings().warmup ? 0 : 2, feel: opt.feel || null, mode: deloadNow() ? 'deload' : opt.mode || null };
+  a.askExtra = lastExtras(a).xs.length > 0;
   saveActive(a);
   return a;
 }
@@ -475,7 +476,7 @@ function finishWorkout(mode) {
   const a = active(); if (!a) return;
   if (!mode && settings().abs && !a.absOffered && a.type !== LIGHT && a.list.some((x) => x.st === 'done' || x.sets.length)
       && !a.list.some((x) => isAbsEx(x) && x.sets.length)) { stopRest(); go('#/w/abs'); return; }
-  const doneN = a.list.filter((x) => x.st === 'done' || (x.sets.length && a.cur != null && groupOf(a, a.cur).includes(a.list.indexOf(x)))).length, total = a.list.length;
+  const doneN = a.list.filter((x) => x.st === 'done' || (x.sets.length && a.cur != null && groupOf(a, a.cur).includes(a.list.indexOf(x)))).length, total = countedList(a).length;
   if (!doneN) {
     if (!confirm('Ни одного упражнения не выполнено — тренировка не сохранится. Закончить?')) return;
     S.del('active'); stopRest(); go('#/'); return;
@@ -492,6 +493,7 @@ function finishWorkout(mode) {
     return;
   }
   if (a.cur != null) for (const k of groupOf(a, a.cur)) { const c = a.list[k]; if (c.sets.length) c.st = 'done'; }
+  a.list = countedList(a);
   const records = [];
   for (const x of a.list) if (x.st === 'done') { const pr = prOf(x.name); if (pr > 0 && maxOf(x.sets) > pr) records.push(x.name); }
   for (const x of a.list) if (x.st !== 'done' && x.st !== 'skip') x.st = 'skip';
@@ -794,7 +796,7 @@ function dayModal(iso) {
   const st = dayStatus(iso), e = planFor(iso), ws = doneOn(iso), sk = skips().find((x) => x.d === iso);
   const isToday = iso === isoDay(), future = iso > isoDay();
   let body = '';
-  if (ws.length) body += `<div class="lab">Выполнено</div><div class="list">${ws.map(workoutRow).join('')}</div>`;
+  if (ws.length) body += `<div class="lab">Выполнено</div><div class="list">${ws.map(workoutRow).join('')}</div>${extrasHtml(ws)}`;
   const sw = ws.find(isSwap);
   if (sw) body += `<div class="note acc-b" style="margin-top:12px">Замена: вместо «${esc(sw.plan.name)}» сделана «${esc(sw.type)}»</div>`;
   if (sk) body += `<div class="note bad-b" style="margin-top:12px"><div class="eyebrow" style="margin-bottom:4px;color:var(--bad)">Пропуск${sk.name ? ' · ' + esc(sk.name) : ''}</div><b>${esc(sk.reason)}</b>${sk.note ? '<br>' + esc(sk.note) : ''}</div>
@@ -854,11 +856,11 @@ function resetPlan(iso) { const mv = moves(); delete mv[iso]; S.set('moves', mv)
 const planLabel = (e) => e.t === 'swap' ? `«${e.p.name}» вместо «${e.orig.p.name}»` : e.t === 'add' ? `«${e.p.name}» (добавлена в день отдыха)` : e.t === 'move' ? (e.kind === 'prog' ? `«${e.p.name}» (перенесена)` : 'тренировка перенесена на другой день') : '';
 function calCell(iso, extra) {
   const d = dayDate(iso), st = dayStatus(iso), e = planFor(iso);
-  const w0 = st === 'done' ? doneOn(iso)[0] : null, swap = isSwap(w0);
+  const w0 = st === 'done' ? doneOn(iso)[0] : null, swap = isSwap(w0), plus = st === 'done' ? plusCount(doneOn(iso)) : 0;
   const rec = st === 'done' && doneOn(iso).every((w) => w.rec);
   const tag = rec ? (doneOn(iso).some((w) => w.recKind === 'back') ? '↺ возвр.' : '✓ восст.') : st === 'done' ? (swap ? '⇄ ' : '✓ ') + shortName(w0.type) : st === 'skip' ? 'пропуск' : st === 'missed' ? 'пропуск'
     : e.kind === 'prog' ? (e.t === 'swap' ? '⇄ ' : e.t === 'add' ? '+ ' : e.moved ? '↪ ' : '') + shortName(e.p.name) : e.moved ? 'перенос' : e.kind === 'analysis' ? 'Анализ' : '';
-  return `<div class="d ${e.kind === 'prog' ? 'train' : ''} s-${st} ${rec ? 's-rec' : swap || (st !== 'done' && e.t === 'swap') ? 's-swap' : ''} ${e.moved ? 's-moved' : ''} ${iso === isoDay() ? 'today' : ''}" onclick="dayModal('${iso}')">${extra || ''}<div class="dn">${d.getDate()}</div><div class="tag">${esc(tag)}</div></div>`;
+  return `<div class="d ${e.kind === 'prog' ? 'train' : ''} s-${st} ${rec ? 's-rec' : swap || (st !== 'done' && e.t === 'swap') ? 's-swap' : ''} ${e.moved ? 's-moved' : ''} ${iso === isoDay() ? 'today' : ''}" onclick="dayModal('${iso}')">${plus ? `<i class="plus">+${plus}</i>` : ''}${extra || ''}<div class="dn">${d.getDate()}</div><div class="tag">${esc(tag)}</div></div>`;
 }
 function renderCal(q) {
   const now = new Date();
@@ -888,7 +890,7 @@ function renderCal(q) {
       <div class="stat"><div class="num acc">${planned ? Math.round((done / planned) * 100) : 0}%</div><div class="lbl">Дисциплина</div></div></div>
     <div class="gap14"></div>
     <div class="cal month">${DOW.map((d) => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
-    <div class="legend"><span><i style="border-color:var(--good)"></i>сделано</span><span><i style="border-color:var(--bad);background:rgba(224,96,90,.15)"></i>пропуск</span><span><i style="border-color:var(--bad);border-style:dashed"></i>не записано</span><span><i style="border-color:#7AA2F7"></i>⇄ замена</span><span><i style="border-color:#3aa6a0"></i>возвращение / восстановление</span><span style="color:var(--accent)">↪ перенос</span><span><i></i>план</span></div>
+    <div class="legend"><span><i style="border-color:var(--good)"></i>сделано</span><span><i style="border-color:var(--bad);background:rgba(224,96,90,.15)"></i>пропуск</span><span><i style="border-color:var(--bad);border-style:dashed"></i>не записано</span><span><i style="border-color:#7AA2F7"></i>⇄ замена</span><span><i style="border-color:#3aa6a0"></i>возвращение / восстановление</span><span style="color:var(--accent)">↪ перенос</span><span style="color:var(--accent)">+1 доп. упражнение</span><span><i></i>план</span></div>
     ${skipped || missed ? `<div class="lab">Причины пропусков</div><div class="note">${Object.entries(reasons).map(([r, n]) => `${esc(r)} — <b>${n}</b>`).join('<br>')}${missed ? `${skipped ? '<br>' : ''}Без отметки — <b>${missed}</b> <span class="faint">(нажми на день, чтобы указать причину)</span>` : ''}</div>` : ''}
     <div class="faint" style="font-size:12px;margin-top:12px">Нажми на день, чтобы посмотреть тренировку, отметить пропуск или отменить его.</div>
     <div class="gap24"></div></div>`);
@@ -998,7 +1000,7 @@ function workoutRow(w) {
   const d = w.list.filter((x) => x.st === 'done').length;
   const dur = w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '';
   return `<button class="row" onclick="go('#/h/${w.id}')"><div class="mid"><div class="t">${esc(w.type)}</div>
-    <div class="s">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ возвращение' : 'восстановление'}</span> · ` : ''}${dFull(w.start)} · ${d}/${w.list.length} упр.${dur ? ' · ' + dur : ''}${w.imported ? ' · из бота' : ''}</div></div>
+    <div class="s">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ возвращение' : 'восстановление'}</span> · ` : ''}${dFull(w.start)} · ${d}/${w.list.length} упр.${extrasOf(w).length ? ` · <span class="acc">+${extrasOf(w).length} доп.</span>` : ''}${dur ? ' · ' + dur : ''}${w.imported ? ' · из бота' : ''}</div></div>
     <div class="r">${(w.records || []).length ? `<span class="chip2 acc">${w.records.length} PR</span>` : ''}</div></button>`;
 }
 function renderRecover() {
@@ -1046,12 +1048,12 @@ function renderOverview() {
     const cls = x.st === 'done' ? 'done' : x.st === 'skip' ? 'skip' : k === a.cur ? 'cur' : '';
     const mk = x.st === 'done' ? IC_CHECK : x.st === 'skip' ? '↷' : k === a.cur ? IC_PLAY : k + 1;
     const best = x.sets.length ? bestSet(x.sets) : null;
-    const ssTag = x.sg != null ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">СС</span>' : x.abs ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">ПРЕСС</span>' : '';
+    const ssTag = x.sg != null ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">СС</span>' : x.abs ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">ПРЕСС</span>' : x.extra ? EXTRA_TAG : '';
     const canSwap = x.st === 'todo' && !x.sets.length;
     return `<div class="row ${cls}" style="cursor:pointer" onclick="beginExercise(${k})"><div class="mark ${cls}">${mk}</div><div class="th" style="${bg(photoOf(x.name))}"></div>
       <div class="mid"><div class="t">${esc(x.name)}${ssTag}</div><div class="s">${esc(x.muscle)}${x.sets.length ? ' · ' + x.sets.length + ' подх.' : ''}${x.from ? ' · вместо «' + esc(x.from) + '»' : ''}</div></div>
       ${best ? `<div class="r"><div class="big">${fmtW(+best.w)}</div><div class="s faint" style="font-size:10px">кг × ${best.r}</div></div>` : ''}
-      ${canSwap ? `<button class="mini" title="Заменить" onclick="event.stopPropagation();swapExModal(${k})">⇄</button>` : ''}</div>`;
+      ${canSwap ? `<button class="mini" title="Заменить" onclick="event.stopPropagation();swapExModal(${k})">⇄</button>` : ''}${x.extra && !x.sets.length ? `<button class="mini" title="Убрать" onclick="event.stopPropagation();removeExtra(${k})">×</button>` : ''}</div>`;
   }).join('');
   const msg = a.msg ? `<div class="note ${a.msg.kind}-b"><div class="eyebrow" style="margin-bottom:6px">${esc(a.msg.name)}</div>${a.msg.text}</div><div class="gap14"></div>` : '';
   const warm = a.warm < 2 ? `<button class="row cur" onclick="go('#/w/warm')"><div class="mark cur">!</div><div class="mid"><div class="t">Разминка</div><div class="s">${a.warm === 0 ? 'Дорожка + всё тело' : 'Осталось: всё тело'}</div></div></button>` : '';
@@ -1064,10 +1066,12 @@ function renderOverview() {
   else main = `<div class="note good-b center">Все упражнения выполнены. Можно завершать тренировку.</div><div class="gap8"></div><button class="btn btn-primary" onclick="finishWorkout()">Закончить тренировку</button>`;
   view(`${wkTop(a.type, '#/', `Выполнено ${d} из ${a.list.length}`)}
   <div class="pad" style="padding-top:8px">${msg}<div class="list">${warm}${rows}</div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="addExModal()">＋ Добавить упражнение</button>
     <div class="gap14"></div>${main}
     <div class="gap24"></div>
     <div class="btn-row"><button class="btn btn-dark btn-sm" onclick="finishWorkout()">Закончить</button><button class="btn btn-danger btn-sm" onclick="cancelWorkout()">Отменить</button></div>
     <div style="height:110px"></div></div>`);
+  if (a.askExtra) askExtras();
 }
 function renderWarm() {
   const a = active(); if (!a) return go('#/');
@@ -1135,6 +1139,7 @@ function renderExercise() {
     <div class="gap8"></div>
     <div class="btn-row btn-row3"><button class="btn btn-ghost btn-sm" onclick="startRest(${restOf(x.name)})">⏱ ${restLbl(restOf(x.name))}</button><button class="btn btn-ghost btn-sm" onclick="platesModal()">Блины</button><button class="btn btn-ghost btn-sm" onclick="editNote()">Заметка</button></div>
     <div class="gap8"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="swapExModal(${a.cur})">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="go('#/ex/${encodeURIComponent(x.name)}')">История и графики</button></div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="addExModal()">＋ Добавить упражнение в тренировку</button>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="techCur()">▶ Техника: анимация, мышцы, видео</button>
   </div>
   <div class="wk-foot raised"><div class="btn-row" style="grid-template-columns:2fr 1fr">
@@ -1177,13 +1182,14 @@ function swapExModal(k) {
     <div class="faint" style="font-size:13px">${esc(x.name)}${x.sets.length ? ' · записанные подходы останутся у него' : ''}</div>
     <div class="field"><input id="swQ" type="search" placeholder="Поиск: жим, тяга, гантели…" oninput="swapList()"></div>
     <div id="swList" style="margin-top:10px"></div>
-    ${a.pid ? `<label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:var(--ink-soft)"><input id="swPerm" type="checkbox" style="width:20px;height:20px;accent-color:var(--accent)">Заменить и в тренировке «${esc(a.type)}» навсегда</label>` : ''}
+    ${a.pid && !x.extra ? `<label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:var(--ink-soft)"><input id="swPerm" type="checkbox" style="width:20px;height:20px;accent-color:var(--accent)">Заменить и в тренировке «${esc(a.type)}» навсегда</label>` : ''}
     <div class="gap14"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Отмена</button>`);
   swapList();
 }
 function swapList() {
   const a = active(), el = $('#swList'); if (!a || !el) return;
-  const x = a.list[_swapK], q = norm(($('#swQ') || {}).value || '').trim();
+  const add = _swapK === -1; // добавление: похожие — на мышцы всей тренировки
+  const x = add ? { name: '', muscle: a.list.filter((y) => !y.abs).map((y) => y.muscle || (exInfo(y.name) || {}).muscle || '').join(',') } : a.list[_swapK], q = norm(($('#swQ') || {}).value || '').trim();
   const inWk = new Set(a.list.map((y) => y.name));
   const target = musSet(x.muscle || (exInfo(x.name) || {}).muscle);
   const score = (e) => [...musSet(e.muscle)].filter((m) => target.has(m)).length;
@@ -1194,10 +1200,14 @@ function swapList() {
     : DB().filter((e) => !libSrc.has(e.id) && e.cat === 'strength' && [...musSet(musRu(e.m))].some((m) => target.has(m)))
         .map((e) => [e, (DB_POP.has(e.n) ? 6 : 0) + (['barbell', 'dumbbell', 'cable', 'machine'].includes(e.eq) ? 2 : 0) + (e.mech === 'compound' ? 1 : 0) + (e.lv !== 'expert' ? 1 : 0) - (e.s.length > 3 ? 1 : 0)])
         .sort((p, r) => r[1] - p[1]).map((x) => x[0]).slice(0, 10);
-  const row = (img, t, sub, on) => `<button class="row" onclick="${on}"><div class="th" style="background-color:#fff;${bg(img)}"></div><div class="mid"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><div class="r acc">⇄</div></button>`;
-  el.innerHTML = `${mine.length || q ? `<div class="lab" style="margin-top:4px">${q ? 'Мои упражнения' : 'Похожие из моих'}</div><div class="list">${mine.map((e) => row(e.photo, e.name, e.muscle, `doSwapEx('${e.id}')`)).join('') || '<div class="faint" style="font-size:13px">Не найдено среди моих</div>'}</div>` : ''}
-    ${q || fromDb.length ? `<div class="lab">${q ? 'Из базы (' + fromDb.length + ')' : 'Похожие из базы'}</div><div class="list">${fromDb.map((e) => row(dbImg(e.k), e.ru, musRu(e.m) + ' · ' + (EQ_RU[e.eq] || e.eq), `doSwapDb(${e.k})`)).join('') || '<div class="faint" style="font-size:13px">В базе не найдено</div>'}</div>`
-      : ''}<div class="faint" style="font-size:12px;margin-top:10px">${q ? '' : 'Начни вводить название, чтобы искать по всей базе (876).'}</div>`;
+  const row = (img, t, sub, on) => `<button class="row" onclick="${on}"><div class="th" style="background-color:#fff;${bg(img)}"></div><div class="mid"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><div class="r acc"${add ? ' style="font-size:22px"' : ''}>${add ? '＋' : '⇄'}</div></button>`;
+  const fnMine = add ? 'doAddEx' : 'doSwapEx', fnDb = add ? 'doAddDb' : 'doSwapDb';
+  const before = add && !q ? addedBefore(a) : [], beforeIds = new Set(before.map((e) => e.id));
+  const mineRest = mine.filter((e) => !beforeIds.has(e.id));
+  const own = add && q && !lib().some((e) => norm(e.name) === q) ? `<div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="doAddOwn()">Создать своё: «${esc($('#swQ').value.trim())}»</button>` : '';
+  el.innerHTML = `${before.length ? `<div class="lab" style="margin-top:4px">Добавлял раньше</div><div class="list">${before.map((e) => row(e.photo, e.name, e.muscle, `doAddEx('${e.id}')`)).join('')}</div>` : ''}${mineRest.length || q ? `<div class="lab" style="margin-top:4px">${q ? 'Мои упражнения' : 'Похожие из моих'}</div><div class="list">${mineRest.map((e) => row(e.photo, e.name, e.muscle, `${fnMine}('${e.id}')`)).join('') || '<div class="faint" style="font-size:13px">Не найдено среди моих</div>'}</div>` : ''}
+    ${q || fromDb.length ? `<div class="lab">${q ? 'Из базы (' + fromDb.length + ')' : 'Похожие из базы'}</div><div class="list">${fromDb.map((e) => row(dbImg(e.k), e.ru, musRu(e.m) + ' · ' + (EQ_RU[e.eq] || e.eq), `${fnDb}(${e.k})`)).join('') || '<div class="faint" style="font-size:13px">В базе не найдено</div>'}</div>`
+      : ''}${own}<div class="faint" style="font-size:12px;margin-top:10px">${q ? '' : 'Начни вводить название, чтобы искать по всей базе (876).'}</div>`;
 }
 function doSwapDb(k) {
   const e = DB()[k]; if (!e) return;
@@ -1227,7 +1237,7 @@ function doSwapEx(newId, mode) {
   if (x.sets.length && mode === 'keep') {
     // подходы уже есть — старое упражнение засчитываем, новое ставим следующим
     x.st = 'done';
-    a.list.splice(k + 1, 0, { name: e.name, muscle: e.muscle || '', st: 'todo', sets: [], sg: null, from: oldName, orig: x.orig || oldName });
+    a.list.splice(k + 1, 0, { name: e.name, muscle: e.muscle || '', st: 'todo', sets: [], sg: null, from: oldName, orig: x.orig || oldName, extra: x.extra });
     idx = k + 1;
   } else {
     Object.assign(x, { name: e.name, muscle: e.muscle || '', st: 'todo', sets: [], from: x.from || oldName, orig: x.orig || oldName });
@@ -1290,7 +1300,7 @@ function renderDone(id) {
     ${w.records.length ? `<div class="lab">Новые рекорды</div><div class="note good-b">${w.records.map((n) => `<b>${esc(n)}</b> — ${fmtW(maxOf(w.list.find((x) => x.name === n).sets))} кг`).join('<br>')}</div>` : ''}
     ${doneExtrasHtml(w)}
     <div class="lab">Лучшие результаты сегодня</div>
-    <div class="list">${done.map((x) => `<div class="row"><div class="th" style="${bg(photoOf(x.name))}"></div><div class="mid"><div class="t">${esc(x.name)}</div><div class="s">${x.sets.map(setStr).join(' · ')}</div></div><div class="r"><div class="big">${fmtW(+bestSet(x.sets).w)}</div><div class="s faint" style="font-size:10px">кг × ${bestSet(x.sets).r}</div></div></div>`).join('')}</div>
+    <div class="list">${done.map((x) => `<div class="row"><div class="th" style="${bg(photoOf(x.name))}"></div><div class="mid"><div class="t">${esc(x.name)}${x.extra ? EXTRA_TAG : ''}</div><div class="s">${x.sets.map(setStr).join(' · ')}</div></div><div class="r"><div class="big">${fmtW(+bestSet(x.sets).w)}</div><div class="s faint" style="font-size:10px">кг × ${bestSet(x.sets).r}</div></div></div>`).join('')}</div>
     <div class="gap14"></div><div class="note center">${pick(MOTIVATION)}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="go('#/')">Готово</button><div class="gap24"></div></div>`);
 }
@@ -1532,7 +1542,7 @@ function renderWorkoutDetail(id) {
   view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="note">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ Возвращение после перерыва' : 'Восстановительная тренировка'}</span><br>` : ''}Длительность <b>${w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '—'}</b> · выполнено <b>${w.list.filter((x) => x.st === 'done').length} из ${w.list.length}</b>${w.imported ? ' · перенесено из Telegram-бота' : ''}${isSwap(w) ? `<br>Замена: по плану была «${esc(w.plan.name)}»` : ''}</div>
-    <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}</div>
+    <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}${x.extra ? EXTRA_TAG : ''}</div>
       <div class="s">${x.sets.length ? x.sets.map(setStr).join(' · ') : 'пропущено'}${x.from ? ' · вместо «' + esc(x.from) + '»' : ''}</div></div>${(w.records || []).includes(x.name) ? '<span class="chip2 acc">PR</span>' : ''}</button><button class="hedit" onclick="editHistEx('${w.id}',${xi})" aria-label="Исправить">✎</button></div>`).join('')}</div>
     <div class="gap24"></div>${w.rec ? `<button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}')">Снять отметку «${recName(w)}»</button>`
       : `<div class="btn-row"><button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}','back')">↺ Возвращение</button><button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}','light')">Восстановление</button></div>`}
@@ -1885,9 +1895,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.20.1';
+const APP_VERSION = '1.21';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.21': ['Дополнительные упражнения: кнопка «＋ Добавить упражнение» прямо во время тренировки — из своих, из базы или новое', 'На следующей такой же тренировке приложение спросит, повторить ли то, что ты добавлял в прошлый раз', 'В календаре день с добавленным отмечен «+1», по нажатию видно, какие упражнения и подходы'],
   '1.20.1': ['Кнопка «Назад» на телефоне с экранов «Цели», «Достижения», «Итог месяца», «Готовые программы» и «Собери микс» возвращает на предыдущий экран, а не на главную'],
   '1.20': ['Цели: «жим 100 кг к марту» или вес тела — полоска прогресса и прогноз даты по твоему темпу («Прогресс» → «Цели»)', 'Достижения и серии недель без пропусков — 27 наград, новые показываются в итогах тренировки', 'Свой отдых для каждого упражнения: на тренировке «отдых … ✎» над подходами', 'Разминочные подходы: лесенка 40–60–80% к рабочему весу с раскладкой блинов', 'График по неделям на «Прогрессе»: тоннаж, рост силы и число тренировок', 'Фото прогресса тела рядом с замерами и сравнение «было / стало»', 'Настройки разбиты на группы, главная компактнее, кнопки больше не обрезаются, названия без капса'],
   '1.19': ['Готовые программы: фулбади, верх/низ, тяни-толкай-ноги, сила, дома с гантелями — в одно касание вместе с расписанием', '«Собери микс»: выбираешь мышцы, инвентарь и время — приложение подбирает тренировку, менее нагруженные мышцы первыми', 'Экран техники: плавная анимация движения, пауза и скорость, схема работающих мышц, видео. Нажми на картинку упражнения', 'Свайп влево/вправо на тренировке — соседнее упражнение, свайп подхода влево — удалить', 'Кнопка «↻» повторяет прошлый подход в одно касание', 'Порядок упражнений в тренировке — перетаскиванием за ≡', 'Лёгкая вибрация на нажатия (выключается в настройках)'],
