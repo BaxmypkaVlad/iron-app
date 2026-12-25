@@ -86,6 +86,7 @@ function tplInstall(id) {
     const old = sched();
     S.set('schedule', t.sched.map((v, k) => (v === 'rest' ? (old[k] === 'analysis' ? 'analysis' : 'rest') : made[v].id)));
     S.set('moves', {});
+    cycRestart();
     scheduleReminders();
   }
   closeModal(); haptic(20);

@@ -741,6 +741,8 @@ function route() {
   if (h === '#/recover') return renderRecover();
   if (h === '#/tpl') return renderTpl();
   if (h === '#/gen') return renderGen();
+  if (h === '#/cycle') return renderCycle();
+  if (h === '#/cycle/new') return renderCycleNew();
   if (h === '#/analysis') return renderAnalysis();
   if (h === '#/goals') return renderGoals();
   if (h === '#/ach') return renderAch();
@@ -974,7 +976,7 @@ function renderHome() {
       <div class="stat"><div class="num" style="${weekSkips ? 'color:var(--bad)' : ''}">${weekSkips}</div><div class="lbl">Пропусков · нед</div></div>
       <div class="stat"><div class="num acc">${recs}</div><div class="lbl">Рекорды · 30 дн</div></div>
     </div>
-    ${deloadCard()}${monthBanner()}${homeGoalHtml()}
+    ${cycleCard()}${deloadCard()}${monthBanner()}${homeGoalHtml()}
     <div class="section-h"><div class="eyebrow">Неделя · нажми на день</div><a class="eyebrow acc" style="text-decoration:none" href="#/cal">Календарь месяца ›</a></div>
     <div class="cal">${cal}</div>
     <div class="section-h"><div class="eyebrow">Все тренировки</div><a class="eyebrow" style="text-decoration:none" href="#/lib">Изменить</a></div>
@@ -1110,7 +1112,7 @@ function renderExercise() {
     ? `<div class="note"><div class="eyebrow">Прошлый раз · ${dFull(prev.date)}</div>
         <div class="chips">${prev.sets.map((s) => `<span class="chip2">${setStr(s)}</span>`).join('')}</div>
         <div style="margin-top:10px">Макс <b>${fmtW(maxOf(prev.sets))} кг</b> · Рекорд <b class="acc">${fmtW(pr)} кг</b> · 1ПМ ≈ <b>${fmtW(Math.round(e1Of(prev.sets) * 2) / 2)} кг</b></div></div>`
-    : `<div class="note acc-b">По этому упражнению пока нет прошлых данных. Сегодня будет первая запись.</div>`;
+    : `<div class="note acc-b">Первый раз с этим упражнением. Начни с лёгкого веса и подбери такой, чтобы сделать ${goalOf(x.name)} повторов и осталось сил ещё на 2.</div>`;
   const sugHtml = sug ? `<div class="note ${sug.up ? 'good-b' : 'acc-b'}" style="margin-top:8px"><div class="eyebrow" style="margin-bottom:6px">${sug.up ? 'Пора прибавить' : 'Цель на сегодня'}</div>${sug.text}
       ${sug.up ? `<div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="$('#inW').value='${sug.w}'">Поставить ${fmtW(sug.w)} кг</button>` : ''}</div>` : '';
   let runMax = Math.max(pr, 0);
@@ -1300,7 +1302,7 @@ function renderDone(id) {
     <div class="gap24"></div>${w.rec ? `<div class="note" style="font-size:15px;border-left:3px solid #3aa6a0">${w.recKind === 'back' ? '<b>С возвращением!</b> Первая тренировка после перерыва — самая важная, и она сделана. Сегодняшние веса — точка старта: мышцы помнят нагрузку, и уже через пару недель ты вернёшься к прежним цифрам. Первые дни возможна крепатура — это нормально.' : 'Восстановление засчитано. Лёгкий день — тоже часть прогресса: тело получило движение и кровоток без лишней нагрузки.'}</div>` : `<div class="note ${tier === 'perfect' ? 'good' : tier === 'good' ? 'acc' : 'bad'}-b" style="font-size:15px">${pick(FINISH[tier])}</div>`}
     ${w.abs === 'done' ? `<div class="gap8"></div><div class="note good-b">Пресс сделан · серия: <b>${absStreak()}</b> подряд</div>` : w.abs === 'skip' ? `<div class="gap8"></div><div class="note bad-b">Пресс сегодня пропущен — в следующий раз не забудь</div>` : ''}
     ${w.records.length ? `<div class="lab">Новые рекорды</div><div class="note good-b">${w.records.map((n) => `<b>${esc(n)}</b> — ${fmtW(maxOf(w.list.find((x) => x.name === n).sets))} кг`).join('<br>')}</div>` : ''}
-    ${doneExtrasHtml(w)}
+    ${doneExtrasHtml(w)}${cycleDoneHtml(w)}
     <div class="lab">Лучшие результаты сегодня</div>
     <div class="list">${done.map((x) => `<div class="row"><div class="th" style="${bg(photoOf(x.name))}"></div><div class="mid"><div class="t">${esc(x.name)}${x.extra ? EXTRA_TAG : ''}</div><div class="s">${x.sets.map(setStr).join(' · ')}</div></div><div class="r"><div class="big">${fmtW(+bestSet(x.sets).w)}</div><div class="s faint" style="font-size:10px">кг × ${bestSet(x.sets).r}</div></div></div>`).join('')}</div>
     <div class="gap14"></div><div class="note center">${pick(MOTIVATION)}</div>
@@ -1655,6 +1657,7 @@ function renderLib() {
     <div class="list">${ps.map((p) => { const ex = progEx(p); const days = sc.map((v, k) => (v === p.id ? DOW[k] : '')).filter(Boolean); return `<button class="row" onclick="go('#/prog/${p.id}')"><div class="th" style="${bg(ex[0] && ex[0].photo)}"></div><div class="mid"><div class="t">${esc(p.name)}</div><div class="s">${ex.length} упр.${p.items.some((i) => i.ss) ? ' · суперсеты' : ''}${days.length ? ' · ' + days.join(', ') : ''}</div></div><div class="r faint">›</div></button>`; }).join('')}</div>
     <div class="gap8"></div><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/tpl')">📋 Готовые программы</button><button class="btn btn-dark btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button></div>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="newProgram()">+ Новая тренировка с нуля</button>
+    ${ps.length ? cycleLibRow() : ''}
     <div class="lab">Все упражнения · ${all.length}</div>
     <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/db')">🔍 Из базы (${DB().length})</button><button class="btn btn-dark btn-sm" onclick="go('#/lib/new')">+ Своё</button></div><div class="gap8"></div>
     <div class="list">${all.map((e) => { const ip = inProgs(e.id); return `<button class="row" onclick="go('#/lib/${e.id}')"><div class="th" style="${bg(e.photo)}"></div>
@@ -1897,9 +1900,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.21';
+const APP_VERSION = '1.22';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.22': ['Программа месяца: каждые 30 дней приложение предложит собрать новую комбинацию. Основные упражнения остаются, вспомогательные меняются на похожие', 'Собираешь вместе с приложением: отвечаешь, как прошёл месяц и на что сделать упор, и можешь поменять или вернуть любое упражнение', 'Задача на месяц на выбор: число тренировок, рекорды или вес в основном упражнении, прогресс виден на главной', 'После тренировки можно оценить новое упражнение 👍 или 👎. Если не понравилось, сразу предложу замену', 'Прошлую программу можно вернуть одной кнопкой'],
   '1.21': ['«Назад» из упражнения возвращает на то же место списка, а не в начало. Так же в базе, прогрессе и календаре', 'Дополнительные упражнения: кнопка «＋ Добавить упражнение» прямо во время тренировки — из своих, из базы или новое', 'На следующей такой же тренировке приложение спросит, повторить ли то, что ты добавлял в прошлый раз', 'В календаре день с добавленным отмечен «+1», по нажатию видно, какие упражнения и подходы'],
   '1.20.1': ['Кнопка «Назад» на телефоне с экранов «Цели», «Достижения», «Итог месяца», «Готовые программы» и «Собери микс» возвращает на предыдущий экран, а не на главную'],
   '1.20': ['Цели: «жим 100 кг к марту» или вес тела — полоска прогресса и прогноз даты по твоему темпу («Прогресс» → «Цели»)', 'Достижения и серии недель без пропусков — 27 наград, новые показываются в итогах тренировки', 'Свой отдых для каждого упражнения: на тренировке «отдых … ✎» над подходами', 'Разминочные подходы: лесенка 40–60–80% к рабочему весу с раскладкой блинов', 'График по неделям на «Прогрессе»: тоннаж, рост силы и число тренировок', 'Фото прогресса тела рядом с замерами и сравнение «было / стало»', 'Настройки разбиты на группы, главная компактнее, кнопки больше не обрезаются, названия без капса'],
