@@ -502,6 +502,7 @@ function finishWorkout(mode) {
   S.del('active'); stopRest();
   scheduleReminders();
   autoBackup(true);
+  coachSync(true);
   go('#/done/' + w.id);
   if (settings().motiv) setTimeout(showMotiv, 900);
 }
@@ -743,6 +744,7 @@ function route() {
   if (h === '#/gen') return renderGen();
   if (h === '#/cycle') return renderCycle();
   if (h === '#/cycle/new') return renderCycleNew();
+  if (h === '#/coach') return renderCoach();
   if (h === '#/analysis') return renderAnalysis();
   if (h === '#/goals') return renderGoals();
   if (h === '#/ach') return renderAch();
@@ -976,7 +978,7 @@ function renderHome() {
       <div class="stat"><div class="num" style="${weekSkips ? 'color:var(--bad)' : ''}">${weekSkips}</div><div class="lbl">Пропусков · нед</div></div>
       <div class="stat"><div class="num acc">${recs}</div><div class="lbl">Рекорды · 30 дн</div></div>
     </div>
-    ${cycleCard()}${deloadCard()}${monthBanner()}${homeGoalHtml()}
+    ${coachCard()}${cycleCard()}${deloadCard()}${monthBanner()}${homeGoalHtml()}
     <div class="section-h"><div class="eyebrow">Неделя · нажми на день</div><a class="eyebrow acc" style="text-decoration:none" href="#/cal">Календарь месяца ›</a></div>
     <div class="cal">${cal}</div>
     <div class="section-h"><div class="eyebrow">Все тренировки</div><a class="eyebrow" style="text-decoration:none" href="#/lib">Изменить</a></div>
@@ -1900,9 +1902,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.22';
+const APP_VERSION = '1.23';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.23': ['ИИ-тренер: приложение само отправляет отчёт за неделю в твой закрытый репозиторий, а в понедельник приходят советы: на что сделать упор, что изменить и что добавить', 'Когда советы готовы, они видны на главной, а в понедельник в 10:00 приходит уведомление', 'Подключается один раз: «Настройки» → «ИИ-тренер»'],
   '1.22': ['Программа месяца: каждые 30 дней приложение предложит собрать новую комбинацию. Основные упражнения остаются, вспомогательные меняются на похожие', 'Собираешь вместе с приложением: отвечаешь, как прошёл месяц и на что сделать упор, и можешь поменять или вернуть любое упражнение', 'Задача на месяц на выбор: число тренировок, рекорды или вес в основном упражнении, прогресс виден на главной', 'После тренировки можно оценить новое упражнение 👍 или 👎. Если не понравилось, сразу предложу замену', 'Прошлую программу можно вернуть одной кнопкой'],
   '1.21': ['«Назад» из упражнения возвращает на то же место списка, а не в начало. Так же в базе, прогрессе и календаре', 'Дополнительные упражнения: кнопка «＋ Добавить упражнение» прямо во время тренировки — из своих, из базы или новое', 'На следующей такой же тренировке приложение спросит, повторить ли то, что ты добавлял в прошлый раз', 'В календаре день с добавленным отмечен «+1», по нажатию видно, какие упражнения и подходы'],
   '1.20.1': ['Кнопка «Назад» на телефоне с экранов «Цели», «Достижения», «Итог месяца», «Готовые программы» и «Собери микс» возвращает на предыдущий экран, а не на главную'],
@@ -2006,6 +2009,7 @@ function renderSettings() {
   const upd = updState();
   view(`<div class="topbar"><div class="wordmark">НАСТРОЙКИ</div></div>
   <div class="pad" style="padding-top:4px">
+    ${coachSettingsRow()}
     ${grp('sched', '▦', 'Расписание и напоминания', `Тренировки: ${schedSub}${st.remind ? ' · напоминание в ' + esc(st.remindTime) : ''}`, `
       ${DOW.map((d, i) => `<div class="sched-row"><span class="d">${d}</span><select onchange="setSched(${i},this.value)">${opts.map(([v, l]) => `<option value="${v}" ${v === sc[i] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
       <div class="lab">Напоминание в дни тренировок</div>
@@ -2030,7 +2034,7 @@ function renderSettings() {
       <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
       <div class="lab">Отклик вибрацией на нажатия</div>${seg('haptic', [true, false], (v) => (v ? 'Включён' : 'Выключен'))}`)}
     ${grp('data', '⛁', 'Данные и копии', `Занято ≈ ${Math.round(used / 1024)} КБ · последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : 'не было'}`, `
-      <div class="note" style="margin-top:4px">Все тренировки и веса хранятся только на этом телефоне, интернет не нужен. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают.</div>
+      <div class="note" style="margin-top:4px">Все тренировки и веса хранятся на этом телефоне, интернет не нужен. Если подключён ИИ-тренер, отчёт за неделю уходит в твой закрытый репозиторий. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают.</div>
       <div class="lab">Автокопия в «Загрузки/IRON»</div>${seg('autoBackup', ['each', 'week', 'off'], (v) => ({ each: 'После каждой тренировки', week: 'Раз в неделю', off: 'Выключена' })[v])}
       <div class="faint" style="font-size:12px;margin-top:6px">Последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не было'}</div>
       <div class="gap14"></div><button class="btn btn-dark" onclick="exportCSV()">Экспорт журнала в Excel</button>
@@ -2161,7 +2165,7 @@ function exportCSV() {
 }
 function backupData() {
   const o = {};
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(P) === 0 && k !== P + 'timer') o[k] = localStorage.getItem(k); }
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(P) === 0 && k !== P + 'timer' && k !== P + 'coachKey') o[k] = localStorage.getItem(k); }
   return JSON.stringify({ app: 'IRON', v: 2, saved: new Date().toISOString(), data: o });
 }
 function backupExport() {
@@ -2187,7 +2191,7 @@ function backupImport() {
       const data = j && j.app === 'IRON' && j.data;
       if (!data || !Object.keys(data).length) { alert('В файле нет данных IRON'); return; }
       if (!confirm('Заменить все данные на телефоне данными из копии от ' + (j.saved ? new Date(j.saved).toLocaleString('ru-RU') : '?') + '?')) return;
-      Object.keys(localStorage).filter((k) => k.indexOf(P) === 0).forEach((k) => localStorage.removeItem(k));
+      Object.keys(localStorage).filter((k) => k.indexOf(P) === 0 && k !== P + 'coachKey').forEach((k) => localStorage.removeItem(k));
       Object.entries(data).forEach(([k, v]) => { if (k.indexOf(P) === 0) localStorage.setItem(k, v); });
       alert('Данные восстановлены'); location.hash = '#/'; location.reload();
     });
