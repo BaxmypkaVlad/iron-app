@@ -57,6 +57,7 @@
     invoke-virtual {v0, v1}, Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V
 
     invoke-static {p0}, Lcom/iron/tracker/Alarm;->channels(Landroid/content/Context;)V
+    invoke-static {p0}, Lcom/iron/tracker/WatchLink;->attach(Lcom/iron/tracker/MainActivity;)V
 
     # Android 13+: разрешение на уведомления (таймер отдыха, напоминания)
     sget v1, Landroid/os/Build$VERSION;->SDK_INT:I

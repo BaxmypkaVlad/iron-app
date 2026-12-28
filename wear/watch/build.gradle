@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.iron.tracker'
+    compileSdk 36
+    // package и ключ подписи обязаны совпадать с телефоном, иначе часы и телефон не увидят друг друга
+    defaultConfig { applicationId 'com.iron.tracker'; minSdk 33; targetSdk 35; versionCode 3; versionName '1.2' }
+    compileOptions { sourceCompatibility 17; targetCompatibility 17 }
+    buildFeatures { buildConfig true }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
+    testOptions { unitTests { includeAndroidResources true } }
+}
+dependencies {
+    implementation 'com.google.android.gms:play-services-wearable:20.0.1'
+    implementation 'androidx.wear:wear-ongoing:1.0.0'
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+tasks.withType(Test).configureEach { systemProperty 'robolectric.graphicsMode', 'NATIVE'; systemProperty 'shots', System.getProperty('shots', '') ; systemProperty 'exchange', System.getProperty('exchange', '') }

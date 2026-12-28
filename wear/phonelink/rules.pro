@@ -1,0 +1,2 @@
+-keep class com.iron.tracker.** { *; }
+-repackageclasses iw

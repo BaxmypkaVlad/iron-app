@@ -254,3 +254,55 @@
     invoke-virtual {v0, v1}, Lcom/iron/tracker/MainActivity;->runOnUiThread(Ljava/lang/Runnable;)V
     return-void
 .end method
+
+# ---------- часы (см. wear/phonelink) ----------
+
+.method public watchPut(Ljava/lang/String;)V
+    .registers 3
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    invoke-static {v0, p1}, Lcom/iron/tracker/WatchLink;->put(Landroid/content/Context;Ljava/lang/String;)V
+    return-void
+.end method
+
+.method public watchPull()V
+    .registers 2
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    invoke-static {v0}, Lcom/iron/tracker/WatchLink;->pull(Landroid/content/Context;)V
+    return-void
+.end method
+
+.method public watchInbox()Ljava/lang/String;
+    .registers 3
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    const-string v1, "inbox"
+    invoke-static {v0, v1}, Lcom/iron/tracker/WatchLink;->saved(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    return-object v0
+.end method
+
+.method public watchHello()Ljava/lang/String;
+    .registers 3
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    const-string v1, "hello"
+    invoke-static {v0, v1}, Lcom/iron/tracker/WatchLink;->saved(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    return-object v0
+.end method
+
+.method public watchBuzzes()Z
+    .registers 2
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    invoke-static {v0}, Lcom/iron/tracker/WatchLink;->buzzes(Landroid/content/Context;)Z
+    move-result v0
+    return v0
+.end method

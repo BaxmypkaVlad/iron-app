@@ -10,3 +10,9 @@ v10/
 *.idsig
 .signing.env
 release.sh.local
+
+wear/.gradle/
+wear/build/
+wear/*/build/
+wear/local.properties
+!wear/prebuilt/IRON-watch-unsigned.apk

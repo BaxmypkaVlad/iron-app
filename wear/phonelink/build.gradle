@@ -1,0 +1,10 @@
+// Код связи с часами для телефона. Собирается в dex и переносится в apk-src/smali_classes2 скриптом wear/build.sh.
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.iron.phonelink'
+    compileSdk 36
+    defaultConfig { applicationId 'com.iron.tracker'; minSdk 29; targetSdk 34; versionCode 1; versionName '1' }
+    compileOptions { sourceCompatibility 17; targetCompatibility 17 }
+    buildTypes { release { minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'rules.pro' } }
+}
+dependencies { implementation 'com.google.android.gms:play-services-wearable:20.0.1' }
