@@ -14,13 +14,15 @@ import org.json.JSONObject;
 
 /** Единственный экземпляр тренировки: хранит её на диске, отдаёт события телефону, держит будильник отдыха и значок. */
 class Store {
-    static final String STATE = "/iron/state", EVENTS = "/iron/watch/events", HELLO = "/iron/watch/hello";
+    static final String STATE = "/iron/state", EVENTS = "/iron/watch/events", HELLO = "/iron/watch/hello", TIMER = "/iron/watch/timer";
     private static Store one;
 
     final Core core;
     /** Открытый экран перерисовывается при любом изменении. */
     Runnable listener;
     private final Context c;
+    /** Последний таймер, о котором решено, кто сигналит, и время последнего нажатия на часах. */
+    private long decidedEnd, lastAct;
 
     static synchronized Store get(Context c) {
         if (one == null) one = new Store(c.getApplicationContext());
@@ -34,6 +36,7 @@ class Store {
 
     /** Действие пользователя: применить, сохранить, отправить. Вызывать с UI-потока. */
     void act(Consumer<Core> what) {
+        lastAct = System.currentTimeMillis();
         what.accept(core);
         changed();
         send();
@@ -47,8 +50,32 @@ class Store {
     private void changed() {
         c.getSharedPreferences("core", 0).edit().putString("j", core.save()).commit();
         RestReceiver.schedule(c, core.rest);
+        decideBuzz();
         Ongoing.update(c, core);
         if (listener != null) listener.run();
+    }
+
+    /**
+     * Сигнал конца отдыха подаёт одно устройство. Часы на руке — берём его на себя и говорим об этом телефону;
+     * не на руке — молчим, телефон сигналит сам. Пока решения нет или телефон его не получил, сигналят оба: лучше два, чем ни одного.
+     */
+    private void decideBuzz() {
+        long now = System.currentTimeMillis(), end = core.rest == null ? 0 : core.rest.optLong("end");
+        if (end <= now || end == decidedEnd) return;
+        decidedEnd = end;
+        boolean inUse = MainActivity.visible || now - lastAct < 60_000;
+        if (inUse) buzz(end, true); else Worn.check(c, worn -> { if (decidedEnd == end) buzz(end, worn); });
+    }
+
+    private void buzz(long end, boolean on) {
+        c.getSharedPreferences("buzz", 0).edit().putLong("end", end).putBoolean("on", on).commit();
+        try { put(TIMER, new JSONObject().put("end", end).put("buzz", on).toString()); } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    /** Молчим, только если точно решили, что этот отдых сигналит телефон. */
+    boolean silent(long end) {
+        android.content.SharedPreferences p = c.getSharedPreferences("buzz", 0);
+        return p.getLong("end", 0) == end && !p.getBoolean("on", true);
     }
 
     /** Все неподтверждённые события одним элементом: система сама доставит последнюю версию, когда будет связь. */

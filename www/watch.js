@@ -7,6 +7,9 @@
 const WATCH = () => !!(window.Android && Android.watchPut);
 const watchHello = () => { try { return JSON.parse(Android.watchHello() || 'null'); } catch { return null; } };
 
+// часы на руке и уже завели этот таймер — сигнал подадут они
+const watchBuzzes = () => { try { return !!(window.Android && Android.watchBuzzes && Android.watchBuzzes() === true); } catch { return false; } };
+
 // ---------- телефон → часы ----------
 function watchState() {
   const a = active(), st = settings(), t = S.get('timer', null);
@@ -106,7 +109,7 @@ function watchSettingsRow() {
 function watchModal() {
   const h = watchHello();
   modal(`<h2>Часы</h2>
-    <div class="note acc-b">Начни тренировку на телефоне и открой IRON на часах: там то же упражнение, вес и повторы, отдых и «Продолжить». Подходы с часов появятся здесь сами.</div>
+    <div class="note acc-b">Начни тренировку на телефоне и открой IRON на часах: там то же упражнение, вес и повторы, отдых и «Продолжить». Подходы с часов появятся здесь сами. Конец отдыха сигналит одно устройство: часы, если они на руке, иначе телефон.</div>
     <div class="gap8"></div><div class="note">${h ? `На часах стоит IRON <b>${esc(h.ver)}</b>. Последняя связь: ${new Date(h.t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Приложение на часах ещё не найдено. Оно ставится отдельно, один раз через компьютер.'}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="watchPush(true);closeModal();toast('Отправлено на часы')">Отправить тренировку на часы</button>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Закрыть</button>`);

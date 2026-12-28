@@ -130,4 +130,28 @@ public class ScreensTest {
         assertNotNull(Shadows.shadowOf(a.getSystemService(android.app.NotificationManager.class)).getNotification(RestReceiver.ID));
         assertTrue(Shadows.shadowOf(a.getSystemService(android.os.Vibrator.class)).isVibrating());
     }
+
+    /** Отдых начали на телефоне, часы сами никто не трогал: решает датчик. */
+    private boolean vibratesFromPhone(Float sensor, boolean charging) throws Exception {
+        android.app.Application c = org.robolectric.RuntimeEnvironment.getApplication();
+        android.hardware.SensorManager sm = c.getSystemService(android.hardware.SensorManager.class);
+        android.hardware.Sensor off = org.robolectric.shadows.ShadowSensor.newInstance(android.hardware.Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT);
+        Shadows.shadowOf(sm).addSensor(off);
+        c.sendStickyBroadcast(new android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED).putExtra(android.os.BatteryManager.EXTRA_PLUGGED, charging ? 4 : 0));
+        MainActivity.visible = false;
+        store = Store.get(c);
+        long end = System.currentTimeMillis() + 60_000;
+        store.onState(new JSONObject(state(2)).put("timer", new JSONObject().put("end", end).put("dur", 60).put("label", "Отдых")).toString());
+        if (sensor != null) Shadows.shadowOf(sm).sendSensorEventToListeners(org.robolectric.shadows.SensorEventBuilder.newBuilder().setSensor(off).setTimestamp(1).setValues(new float[]{sensor}).build());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(Worn.WAIT + 100));
+        store.core.rest.put("end", end); // тот же таймер
+        boolean silent = store.silent(end);
+        assertFalse("чужой таймер не глушим", store.silent(end + 1));
+        return !silent;
+    }
+
+    @Test public void wornWatchVibrates() throws Exception { assertTrue(vibratesFromPhone(1f, false)); }
+    @Test public void takenOffWatchIsSilent() throws Exception { assertFalse(vibratesFromPhone(0f, false)); }
+    @Test public void silentSensorMeansPhone() throws Exception { assertFalse(vibratesFromPhone(null, false)); }
+    @Test public void chargingWatchIsSilent() throws Exception { assertFalse(vibratesFromPhone(1f, true)); }
 }

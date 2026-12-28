@@ -14,6 +14,7 @@ import java.lang.ref.WeakReference;
 public class WatchLink {
     static final String STATE = "/iron/state";
     static final String EVENTS = "/iron/watch/events";
+    static final String TIMER = "/iron/watch/timer";
     static final String HELLO = "/iron/watch/hello";
     private static WeakReference<MainActivity> host = new WeakReference<>(null);
 
@@ -23,6 +24,19 @@ public class WatchLink {
 
     /** Приложение на часах хоть раз выходило на связь. */
     public static boolean on(Context c) { return prefs(c).contains("hello"); }
+
+    /**
+     * Сигнал конца отдыха прямо сейчас подадут часы, телефону можно молчать. Часы обещают это заранее для каждого таймера;
+     * нет обещания (часы сняты, разряжены, не на связи) — сигналит телефон.
+     */
+    public static boolean buzzes(Context c) {
+        try {
+            String j = saved(c, "timer");
+            if (j == null) return false;
+            org.json.JSONObject t = new org.json.JSONObject(j);
+            return t.optBoolean("buzz") && Math.abs(System.currentTimeMillis() - t.optLong("end")) < 10_000;
+        } catch (Exception e) { return false; }
+    }
 
     public static String saved(Context c, String key) { return prefs(c).getString(key, null); }
 
@@ -49,7 +63,7 @@ public class WatchLink {
 
     static void save(Context c, DataItem i) {
         String path = i.getUri().getPath();
-        String key = EVENTS.equals(path) ? "inbox" : HELLO.equals(path) ? "hello" : null;
+        String key = EVENTS.equals(path) ? "inbox" : HELLO.equals(path) ? "hello" : TIMER.equals(path) ? "timer" : null;
         if (key == null) return;
         String j = DataMapItem.fromDataItem(i).getDataMap().getString("j");
         if (j != null) prefs(c).edit().putString(key, j).commit();

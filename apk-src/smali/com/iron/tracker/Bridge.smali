@@ -296,3 +296,13 @@
     move-result-object v0
     return-object v0
 .end method
+
+.method public watchBuzzes()Z
+    .registers 2
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    iget-object v0, p0, Lcom/iron/tracker/Bridge;->a:Lcom/iron/tracker/MainActivity;
+    invoke-static {v0}, Lcom/iron/tracker/WatchLink;->buzzes(Landroid/content/Context;)Z
+    move-result v0
+    return v0
+.end method

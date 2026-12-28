@@ -35,6 +35,7 @@ public class RestReceiver extends BroadcastReceiver {
         Store s = Store.get(c);
         long now = System.currentTimeMillis();
         if (s.core.rest == null || s.core.rest.optLong("end") > now + 1000) return;
+        if (s.silent(s.core.rest.optLong("end"))) { Ongoing.update(c, s.core); return; } // часы не на руке: сигналит телефон
         long[] p = "long".equals(s.core.state.optString("vibe")) ? new long[]{0, 600, 250, 600, 250, 900} : new long[]{0, 250, 120, 250, 120, 350};
         c.getSystemService(Vibrator.class).vibrate(VibrationEffect.createWaveform(p, -1), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
         Ongoing.update(c, s.core);

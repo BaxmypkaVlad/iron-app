@@ -29,7 +29,12 @@
     const/4 v1, 0x1
     if-ne v0, v1, :post
     sget-boolean v1, Lcom/iron/tracker/MainActivity;->fg:Z
+    if-nez v1, :quiet
+    # сигнал подают часы: телефон только убирает обратный отсчёт
+    invoke-static {p1}, Lcom/iron/tracker/WatchLink;->buzzes(Landroid/content/Context;)Z
+    move-result v1
     if-eqz v1, :post
+    :quiet
     invoke-static {p1}, Lcom/iron/tracker/Alarm;->nm(Landroid/content/Context;)Landroid/app/NotificationManager;
     move-result-object v1
     invoke-virtual {v1, v0}, Landroid/app/NotificationManager;->cancel(I)V
