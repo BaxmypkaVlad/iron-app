@@ -1090,12 +1090,9 @@ function renderWarm() {
   <div class="gap8"></div><button class="btn btn-primary" onclick="stopRest();warmDone(false)">Размялся, готов</button>
   <div class="gap24"></div><button class="btn btn-ghost btn-sm" onclick="warmDone(true)">Пропустить</button><div style="height:110px"></div></div>`);
 }
-function renderExercise() {
-  const a = active(); if (!a) return go('#/');
-  if (a.cur == null) return go('#/w');
-  const x = a.list[a.cur], info = exInfo(x.name) || { name: x.name }, st = settings();
-  const prev = prevResult(x.name), pr = prOf(x.name), sug = suggestion(x.name);
-  const k = x.sets.length;
+// какие вес и повторы подставить в следующий подход (этим же пользуются часы, см. watch.js)
+function prefillOf(a, x) {
+  const st = settings(), k = x.sets.length, prev = prevResult(x.name), sug = suggestion(x.name);
   const lastHere = x.sets[k - 1];
   const prevK = prev ? (prev.sets[k] || prev.sets[prev.sets.length - 1]) : null;
   let pw = lastHere ? lastHere.w : prevK ? prevK.w : '';
@@ -1105,8 +1102,18 @@ function renderExercise() {
   if (lastHere && lastHere.e === 1 && +lastHere.r >= goalOf(x.name) && !a.mode) { pw = r2(+lastHere.w + st.step); liveTip = `Прошлый подход был лёгким — поставил <b>${fmtW(pw)} кг</b>.`; }
   else if (lastHere && lastHere.e === 3 && +lastHere.r <= goalOf(x.name) - 3) liveTip = `Подход на пределе и далеко от цели — можно сбросить до <b>${fmtW(roundStep(+lastHere.w - st.step))} кг</b>, чтобы добрать повторы.`;
   if (x.abs && pw === '') pw = 0;
-  let pr_r = prevK ? prevK.r : lastHere ? lastHere.r : '';
-  if (x.abs && pr_r === '' && x.target) pr_r = parseInt(x.target.split('×')[1], 10) || '';
+  let r = prevK ? prevK.r : lastHere ? lastHere.r : '';
+  if (x.abs && r === '' && x.target) r = parseInt(x.target.split('×')[1], 10) || '';
+  return { w: pw, r, liveTip };
+}
+function renderExercise() {
+  const a = active(); if (!a) return go('#/');
+  if (a.cur == null) return go('#/w');
+  const x = a.list[a.cur], info = exInfo(x.name) || { name: x.name }, st = settings();
+  const prev = prevResult(x.name), pr = prOf(x.name), sug = suggestion(x.name);
+  const k = x.sets.length;
+  const lastHere = x.sets[k - 1];
+  const { w: pw, r: pr_r, liveTip } = prefillOf(a, x);
   const grp = groupOf(a, a.cur);
   const ssHtml = grp.length > 1 ? `<div class="note acc-b"><div class="eyebrow" style="margin-bottom:6px">Суперсет · отдых после круга</div>${grp.map((j) => `<span class="chip2 ${j === a.cur ? 'acc' : ''}" onclick="beginExercise(${j})">${esc(a.list[j].name)} · ${a.list[j].sets.length}/${st.sets}</span>`).join(' ')}</div><div class="gap8"></div>` : '';
   const noteHtml = info.note ? `<div class="note acc-b" onclick="editNote()"><div class="eyebrow" style="margin-bottom:4px">Заметка</div>${esc(info.note).replace(/\n/g, '<br>')}</div><div class="gap8"></div>` : '';
@@ -1902,9 +1909,10 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.23';
+const APP_VERSION = '1.24';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.24': ['Тренировка на часах Pixel Watch: начал на телефоне — продолжаешь на часах. Упражнение, вес и повторы, «Готово», отдых с вибрацией и «Продолжить» прямо на запястье', 'Подходы с часов сами появляются в телефоне, даже если он был заблокирован или далеко', 'Приложение для часов ставится отдельно: «Настройки → Часы»'],
   '1.23': ['ИИ-тренер: приложение само отправляет отчёт за неделю в твой закрытый репозиторий, а в понедельник приходят советы: на что сделать упор, что изменить и что добавить', 'Когда советы готовы, они видны на главной, а в понедельник в 10:00 приходит уведомление', 'Подключается один раз: «Настройки» → «ИИ-тренер»'],
   '1.22': ['Программа месяца: каждые 30 дней приложение предложит собрать новую комбинацию. Основные упражнения остаются, вспомогательные меняются на похожие', 'Собираешь вместе с приложением: отвечаешь, как прошёл месяц и на что сделать упор, и можешь поменять или вернуть любое упражнение', 'Задача на месяц на выбор: число тренировок, рекорды или вес в основном упражнении, прогресс виден на главной', 'После тренировки можно оценить новое упражнение 👍 или 👎. Если не понравилось, сразу предложу замену', 'Прошлую программу можно вернуть одной кнопкой'],
   '1.21': ['«Назад» из упражнения возвращает на то же место списка, а не в начало. Так же в базе, прогрессе и календаре', 'Дополнительные упражнения: кнопка «＋ Добавить упражнение» прямо во время тренировки — из своих, из базы или новое', 'На следующей такой же тренировке приложение спросит, повторить ли то, что ты добавлял в прошлый раз', 'В календаре день с добавленным отмечен «+1», по нажатию видно, какие упражнения и подходы'],
@@ -2010,6 +2018,7 @@ function renderSettings() {
   view(`<div class="topbar"><div class="wordmark">НАСТРОЙКИ</div></div>
   <div class="pad" style="padding-top:4px">
     ${coachSettingsRow()}
+    ${watchSettingsRow()}
     ${grp('sched', '▦', 'Расписание и напоминания', `Тренировки: ${schedSub}${st.remind ? ' · напоминание в ' + esc(st.remindTime) : ''}`, `
       ${DOW.map((d, i) => `<div class="sched-row"><span class="d">${d}</span><select onchange="setSched(${i},this.value)">${opts.map(([v, l]) => `<option value="${v}" ${v === sc[i] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
       <div class="lab">Напоминание в дни тренировок</div>
