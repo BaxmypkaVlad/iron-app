@@ -57,6 +57,7 @@ function watchApply(w, ev) {
     if (x.st === 'skip') x.st = 'todo';
   }
   if (ev.del) { const x = find(ev.del.ex), j = x ? x.sets.findIndex((s) => s.t === ev.del.t) : -1; if (j >= 0) x.sets.splice(j, 1); }
+  if (ev.rate) { const x = find(ev.rate.ex), s = x && x.sets.find((z) => z.t === ev.rate.t); if (s) { if (ev.rate.e) s.e = ev.rate.e; else delete s.e; } }
   if (ev.st) for (const n in ev.st) { const x = find(n); if (x) x.st = ev.st[n] === 'skip' && x.sets.length ? 'done' : ev.st[n]; }
   if ('warm' in ev && ev.warm > w.warm) w.warm = ev.warm;
   if ('cur' in ev) { const i = ev.cur == null ? -1 : w.list.findIndex((x) => x.name === ev.cur); w.cur = i < 0 ? null : i; }
@@ -65,8 +66,8 @@ function watchApply(w, ev) {
 function watchApplyHist(evs) {
   const all = hist(); let n = 0;
   for (const ev of evs) {
-    const w = all.find((x) => x.id === ev.wid); if (!w || !(ev.set || ev.del)) continue;
-    watchApply(w, { set: ev.set, del: ev.del }); delete w.cur; n++;
+    const w = all.find((x) => x.id === ev.wid); if (!w || !(ev.set || ev.del || ev.rate)) continue;
+    watchApply(w, { set: ev.set, del: ev.del, rate: ev.rate }); delete w.cur; n++;
     w.list.forEach((x) => { if (x.sets.length) x.st = 'done'; else if (x.st !== 'skip') x.st = 'skip'; });
   }
   if (n) { recalcRecords(all); S.set('workouts', all); }

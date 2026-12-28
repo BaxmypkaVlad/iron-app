@@ -25,8 +25,8 @@ let seed = +process.env.SEED || 7; const rnd = (n) => { seed = (seed * 110351524
   }, setup);
   const toWatch = async () => { await sleep(90); return watch('state', { j: await p.evaluate(() => window.__put) }); };
   const toPhone = async (r) => { await p.evaluate((e) => { window.__inbox = e; __watch(); }, r.events); };
-  const phone = () => p.evaluate(() => { const a = active(); return a && { cur: a.cur == null ? null : a.list[a.cur].name, warm: a.warm, list: a.list.map((x) => ({ n: x.name, st: x.st, s: x.sets.map((s) => [+s.w, +s.r, s.t]) })) }; });
-  const norm = (v) => v && { cur: v.cur, warm: v.warm, list: v.list.map((x) => ({ n: x.name, st: x.st, s: x.sets.map((s) => [s.w, s.r, s.t]) })) };
+  const phone = () => p.evaluate(() => { const a = active(); return a && { cur: a.cur == null ? null : a.list[a.cur].name, warm: a.warm, list: a.list.map((x) => ({ n: x.name, st: x.st, s: x.sets.map((s) => [+s.w, +s.r, s.t, s.e || 0]) })) }; });
+  const norm = (v) => v && { cur: v.cur, warm: v.warm, list: v.list.map((x) => ({ n: x.name, st: x.st, s: x.sets.map((s) => [s.w, s.r, s.t, s.e || 0]) })) };
   const same = async (r, m) => assert.deepStrictEqual(norm(r.view), await phone(), m);
   const both = async (r) => { await toPhone(r); r = await toWatch(); assert.strictEqual(JSON.parse(r.events).ev.length, 0, 'очередь подтверждена'); await same(r, 'после обмена'); return r; };
 
@@ -42,7 +42,7 @@ let seed = +process.env.SEED || 7; const rnd = (n) => { seed = (seed * 110351524
       const want = await p.evaluate(() => { const a = active(), f = prefillOf(a, a.list[a.cur]); return [f.w === '' ? 0 : +f.w, f.r === '' ? null : +f.r]; });
       assert.strictEqual(r.w, want[0], 'вес как на телефоне'); if (want[1] != null) assert.strictEqual(r.r, want[1], 'повторы как на телефоне');
       r = await watch('record', { w: r.w || 20, r: r.r || 10 });
-      if (k < 2) { assert.strictEqual(r.screen, 'REST'); r = await both(r); assert(await p.evaluate(() => S.get('timer', null) && !document.querySelector('#rest').classList.contains('hidden')), 'таймер виден на телефоне'); r = await watch('endRest'); }
+      r = await watch('rate', { e: 1 + (i + k) % 3 }); if (k < 2) { assert.strictEqual(r.screen, 'REST'); r = await both(r); assert(await p.evaluate(() => S.get('timer', null) && !document.querySelector('#rest').classList.contains('hidden')), 'таймер виден на телефоне'); r = await watch('endRest'); }
       r = await both(r);
     }
     assert.strictEqual(r.screen, 'FULL'); r = await both(await watch('move', { to: null }));
@@ -72,12 +72,13 @@ let seed = +process.env.SEED || 7; const rnd = (n) => { seed = (seed * 110351524
     for (let j = 0; j < 25; j++) {
       await sleep(3); acts++;
       const names = r.view.list.map((x) => x.name);
-      switch (rnd(8)) {
+      switch (rnd(9)) {
         case 0: case 1: case 2: { const before = JSON.parse(r.events).ev.length; r = await watch('record', { w: 5 * rnd(20), r: 1 + rnd(12) }); const e = JSON.parse(r.events).ev; if (e.length > before && e[e.length - 1].set) saved.add(e[e.length - 1].set.t); break; }
         case 3: r = await watch('endRest'); break;
         case 4: r = await watch('move', { to: rnd(2) ? names[rnd(names.length)] : null }); break;
         case 5: { const t = await p.evaluate(() => { const a = active(), i = a.list.findIndex((x) => x.st === 'todo'); if (i < 0) return null; a.cur = i; saveActive(a); go('#/w/ex'); renderExercise(); $('#inW').value = 40; $('#inR').value = 9; recordSet(); return active().list[i].sets.slice(-1)[0].t; }); if (t) saved.add(t); break; }
         case 6: { const l = r.view.list.flatMap((x) => x.sets).reduce((m, s) => Math.max(m, s.t), 0); r = await watch('undo'); saved.delete(l); break; }
+        case 8: r = await watch('rate', { e: 1 + rnd(3) }); break;
         case 7: if (rnd(2)) await toPhone(r); else r = await toWatch(); break;
       }
     }

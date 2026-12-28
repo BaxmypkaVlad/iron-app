@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
         Core.Screen s = c.screen(now());
         JSONObject v = c.view(), x = c.cur();
         // ключ меняется, когда меняется содержимое экрана; набранные вес и повторы при этом не сбрасываются зря
-        String key = s + "|" + (v == null ? "" : v.optInt("warm") + "|" + c.need() + "|" + c.step()) + "|" + (x == null ? "" : x.toString()) + "|" + (s == Core.Screen.NEXT ? c.next(null) : "");
+        String key = s + "|" + (v == null ? "" : v.optInt("warm") + "|" + c.need() + "|" + c.step()) + "|" + (x == null ? "" : x.toString()) + "|" + (s == Core.Screen.REST || s == Core.Screen.FULL ? c.lastSet() : "") + "|" + (s == Core.Screen.NEXT ? c.next(null) : "");
         if (force || s != shown || !Objects.equals(key, shownKey)) {
             shown = s; shownKey = key;
             root.removeAllViews();
@@ -197,9 +197,10 @@ public class MainActivity extends Activity {
     }
 
     private void full(Core c, JSONObject x) {
-        txt("✓ " + (c.group(x).size() > 1 ? "Суперсет сделан" : Core.count(x) > c.need() ? "Подходов: " + Core.count(x) : Core.count(x) + " из " + c.need() + " сделано"), .062f, Ui.GOOD, true, .14f, .62f, .09f, 1);
+        txt("✓ " + (c.group(x).size() > 1 ? "Суперсет сделан" : Core.count(x) > c.need() ? "Подходов: " + Core.count(x) : Core.count(x) + " из " + c.need() + " сделано"), .062f, Ui.GOOD, true, .11f, .58f, .08f, 1);
+        rating(c, .24f, .25f);
         JSONObject n = c.next(c.group(x));
-        txt(n == null ? "Последнее упражнение готово" : "Дальше: " + n.optString("name"), .072f, Ui.INK, true, .34f, .82f, .26f, 3);
+        txt(n == null ? "Последнее упражнение готово" : "Дальше: " + n.optString("name"), .066f, Ui.INK, true, .4f, .84f, .17f, 2);
         main(n == null ? "Закончить" : "Продолжить", .59f, v -> act(z -> z.moveOn(null)));
         small("Ещё подход", .5f, .77f, .5f, v -> extra(c, x));
         TextView m = Ui.put(root, Ui.text(this, "•••", .07f * d, Ui.SOFT, true), d, .5f, .92f, .3f, .12f);
@@ -215,14 +216,32 @@ public class MainActivity extends Activity {
 
     private void rest(Core c, JSONObject x) {
         ring = Ui.put(root, new Ring(this), d, .5f, .5f, 1, 1);
-        txt(c.rest.optString("label", "Отдых"), .062f, Ui.SOFT, false, .17f, .5f, .09f, 1);
-        clock = txt("", .2f, Ui.INK, true, .34f, .7f, .22f, 1);
+        boolean warm = x == null || c.view().optInt("warm", 2) < 2;
+        if (warm) txt(c.rest.optString("label", "Отдых"), .062f, Ui.SOFT, false, .17f, .5f, .09f, 1);
+        clock = txt("", warm ? .2f : .17f, Ui.INK, true, warm ? .34f : .2f, .6f, .2f, 1);
         clock.setFontFeatureSettings("tnum");
-        txt(hint(c, x), .055f, Ui.SOFT, false, .52f, .76f, .13f, 2);
+        if (!warm) {
+            rating(c, .385f, .275f);
+            txt(hint(c, x), .055f, Ui.SOFT, false, .535f, .78f, .13f, 2);
+        }
         small("−15", .24f, .68f, .25f, v -> act(z -> z.addRest(-15, now())));
         small("+15", .76f, .68f, .25f, v -> act(z -> z.addRest(15, now())));
         TextView go = Ui.put(root, Ui.button(this, "Продолжить", .06f * d, Ui.ACC, Ui.ACC_INK, v -> act(Core::endRest)), d, .5f, .825f, .46f, .14f);
         go.setContentDescription("Продолжить без отдыха");
+    }
+
+    /** «Как подход?» — оценка последнего записанного подхода, как на телефоне. */
+    private void rating(Core c, float cy, float step) {
+        JSONObject s = c.lastSet();
+        if (s == null) return;
+        String[] n = {"Легко", "Норм", "Предел"};
+        int[] col = {Ui.GOOD, Ui.ACC, Ui.BAD};
+        for (int i = 0; i < 3; i++) {
+            int e = i + 1;
+            boolean on = s.optInt("e") == e;
+            TextView t = Ui.put(root, Ui.button(this, n[i], .054f * d, on ? col[i] : Ui.CARD, on ? Ui.ACC_INK : col[i], v -> act(z -> z.rate(e))), d, .5f + (i - 1) * step, cy, step - .015f, .13f);
+            t.setSelected(on);
+        }
     }
 
     private void over(Core c, JSONObject x) {

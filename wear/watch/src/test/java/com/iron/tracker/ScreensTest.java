@@ -84,8 +84,10 @@ public class ScreensTest {
         tap("+"); see("85");
         tap("12"); tap("−"); see("11"); shot("3-reps");
         tap("Готово");
-        see("Отдых"); shot("4-rest");
+        see("Предел"); shot("4-rest");
         assertEquals(90, store.core.rest.getInt("dur"));
+        tap("Легко"); assertEquals(1, store.core.lastSet().getInt("e")); see("Подход 2 · 87,5"); shot("4-rated");
+        tap("Легко"); assertEquals(0, store.core.lastSet().optInt("e")); see("Подход 2 · 85");
         tap("+15"); assertEquals(105, store.core.rest.getInt("dur"));
         assertNotNull(Shadows.shadowOf(a.getSystemService(android.app.AlarmManager.class)).peekNextScheduledAlarm());
         // время вышло

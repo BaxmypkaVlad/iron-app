@@ -14,7 +14,7 @@ import android.widget.TextView;
 
 /** Кирпичики экрана: размеры заданы долями диаметра, чтобы 41 и 45 мм выглядели одинаково. */
 class Ui {
-    static final int ACC = 0xFFE3B341, ACC_INK = 0xFF15120A, CARD = 0xFF22252A, INK = 0xFFEDEDEF, SOFT = 0xFFA2A6AE, GOOD = 0xFF5BC27A;
+    static final int ACC = 0xFFE3B341, ACC_INK = 0xFF15120A, CARD = 0xFF22252A, INK = 0xFFEDEDEF, SOFT = 0xFFA2A6AE, GOOD = 0xFF5BC27A, BAD = 0xFFE0605A;
 
     static TextView text(Context c, CharSequence s, float px, int color, boolean bold) {
         TextView t = new TextView(c);

@@ -111,6 +111,15 @@ class Core {
             int j = x == null ? -1 : indexOfSet(x.getJSONArray("sets"), del.getLong("t"));
             if (j >= 0) x.getJSONArray("sets").remove(j);
         }
+        JSONObject rate = ev.optJSONObject("rate");
+        if (rate != null) {
+            JSONObject x = byName(list, rate.getString("ex"));
+            int j = x == null ? -1 : indexOfSet(x.getJSONArray("sets"), rate.getLong("t"));
+            if (j >= 0) {
+                JSONObject s = x.getJSONArray("sets").getJSONObject(j);
+                if (rate.getInt("e") > 0) s.put("e", rate.getInt("e")); else s.remove("e");
+            }
+        }
         JSONObject st = ev.optJSONObject("st");
         if (st != null) for (java.util.Iterator<String> it = st.keys(); it.hasNext(); ) {
             String n = it.next();
@@ -323,6 +332,15 @@ class Core {
             }
         }
         return best;
+    }
+
+    /** Оценить последний подход: 1 легко, 2 норм, 3 на пределе; повторное нажатие снимает оценку. */
+    void rate(int e) {
+        JSONObject s = lastSet();
+        if (s == null) return;
+        try {
+            push(event().put("rate", new JSONObject().put("ex", s.getString("ex")).put("t", s.getLong("t")).put("e", s.optInt("e") == e ? 0 : e)));
+        } catch (JSONException ex) { throw new IllegalStateException(ex); }
     }
 
     void undo() {

@@ -19,6 +19,7 @@ public class Peer {
                 case "addRest": c.addRest(q.getInt("s"), now); break;
                 case "move": c.moveOn(q.isNull("to") ? null : q.getString("to")); break;
                 case "warm": c.warmDone(); break;
+                case "rate": c.rate(q.getInt("e")); break;
                 case "undo": c.undo(); break;
                 case "look": break;
             }
