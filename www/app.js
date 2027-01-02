@@ -649,6 +649,7 @@ function tick() {
   if (!t) {
     if (_over && Date.now() < _over) return;
     if (_over) _over = 0;
+    if (window.Motion && !el.classList.contains('hidden')) Motion.ghost(el, 'rest-out');
     el.className = 'rest hidden'; el.innerHTML = ''; return;
   }
   const left = (t.end - Date.now()) / 1000;
@@ -703,7 +704,7 @@ function renderNav() {
   $('#app').classList.toggle('no-nav', wk);
   const on = h.startsWith('#/progress') || h.startsWith('#/month') || h.startsWith('#/ex/') || h.startsWith('#/h/') || h.startsWith('#/body') || h.startsWith('#/motiv') || h.startsWith('#/goals') || h.startsWith('#/ach') ? 'prog'
     : h.startsWith('#/lib') || h.startsWith('#/prog/') || h.startsWith('#/db') ? 'lib' : h.startsWith('#/settings') ? 'set' : 'plan';
-  $('#nav').innerHTML = TABS.map(([k, t, href]) => `<a href="${href}" class="${k === on ? 'on' : ''}">${svg(IC[k])}<span>${t}</span></a>`).join('');
+  $('#nav').innerHTML = TABS.map(([k, t, href]) => `<a href="${href}" class="${k === on ? 'on' : ''}">${k === on ? '<i class="pill"></i>' : ''}${svg(IC[k])}<span>${t}</span></a>`).join('');
 }
 // перерисовка того же экрана (переключатели, запись подхода) — без прокрутки наверх и без анимации
 let _lastView = null;
@@ -712,9 +713,11 @@ const view = (html) => {
   closeModal();
   const h = location.hash || '#/', same = h === _lastView, y = window.scrollY;
   if (!same && _lastView) _pos[_lastView] = y;
+  const snap = window.Motion ? Motion.before(same) : null; // motion.js: что было на экране до перерисовки
   $('#view').innerHTML = `<div class="screen${same ? ' still' : ''}">${html}</div>`;
   window.scrollTo(0, same ? y : 0);
   _lastView = h;
+  if (window.Motion) Motion.after(same, snap);
 };
 
 function route() {
@@ -2043,6 +2046,8 @@ function renderSettings() {
       <div class="lab" style="margin-top:4px">Вибрация в конце отдыха</div>${seg('vibe', ['short', 'long'], (v) => (v === 'short' ? 'Короткая' : 'Длинная (если в кармане)'))}
       <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
       <div class="lab">Отклик вибрацией на нажатия</div>${seg('haptic', [true, false], (v) => (v ? 'Включён' : 'Выключен'))}`)}
+    ${window.Motion ? grp('motion', '✦', 'Анимация', st.motion === 'off' ? 'Выключена' : 'Плавные переходы', `
+      <div class="lab" style="margin-top:4px">Переходы и эффекты</div>${seg('motion', ['full', 'off'], (v) => (v === 'full' ? 'Включены' : 'Выключены'))}`) : ''}
     ${grp('data', '⛁', 'Данные и копии', `Занято ≈ ${Math.round(used / 1024)} КБ · последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : 'не было'}`, `
       <div class="note" style="margin-top:4px">Все тренировки и веса хранятся на этом телефоне, интернет не нужен. Если подключён ИИ-тренер, отчёт за неделю уходит в твой закрытый репозиторий. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают.</div>
       <div class="lab">Автокопия в «Загрузки/IRON»</div>${seg('autoBackup', ['each', 'week', 'off'], (v) => ({ each: 'После каждой тренировки', week: 'Раз в неделю', off: 'Выключена' })[v])}
@@ -2119,6 +2124,7 @@ function setSched(i, v) { const sc = sched().slice(); sc[i] = v; S.set('schedule
 function setSetting(k, v) {
   setSettings({ [k]: v });
   if (k === 'vibe') { syncVibe(); vibrate(); }
+  if (k === 'motion' && window.Motion) Motion.sync();
   if (k === 'remind' || k === 'remindTime') {
     if (k === 'remind' && v && window.Android && Android.askNotifications) { try { Android.askNotifications(); } catch {} }
     scheduleReminders();
