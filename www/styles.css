@@ -449,3 +449,11 @@ body.kb .modal { max-height: 100%; border-radius: 14px 14px 0 0; }
 .coach-ul { line-height: 1.5; }
 ol.plain { margin: 0; padding-left: 20px; }
 .coach-ul li + li { margin-top: 8px; }
+
+/* свои окна вместо системных */
+#ask-root .modal-bg { z-index: 55; }
+.ask-x { color: var(--ink-soft); font-size: 15px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.btn-bad { background: var(--bad); color: #fff; }
+.ask .row { min-height: 50px; }
+.ask .row .mark { border: none; }
+select { pointer-events: none; }

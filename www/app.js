@@ -11,7 +11,7 @@ const S = {
   get(k, d) { try { const v = localStorage.getItem(P + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) {
     try { localStorage.setItem(P + k, JSON.stringify(v)); }
-    catch (e) { alert('Не удалось сохранить данные: закончилось место. Удали фото у пары упражнений.'); }
+    catch (e) { tell('Не удалось сохранить', 'Закончилось место. Удали фото у пары упражнений.'); }
   },
   del(k) { try { localStorage.removeItem(P + k); } catch {} },
 };
@@ -67,7 +67,7 @@ const setSettings = (patch) => S.set('settings', { ...S.get('settings', {}), ...
 
 const TREADMILL = { t: 'Разминка 1 · беговая дорожка', min: 6, text: '5–7 минут в лёгком темпе. Нужно разогнать пульс, разогреть мышцы и связки перед нагрузкой.' };
 const BODY = { t: 'Разминка 2 · всё тело', min: 5, text: 'Суставная гимнастика и динамическая растяжка: шея, плечи, локти, кисти, корпус, поясница, тазобедренные, колени, голеностоп. 5 минут — и можно начинать.' };
-const SKIP_WARNING = 'Разминка обязательна.\n\nБез разминки риск травмы выше в разы — холодные мышцы и связки плохо переносят рабочие веса. И в полную силу без разогрева не поработаешь.\n\nТочно пропустить?';
+const SKIP_WARNING = 'Без разминки риск травмы выше в разы — холодные мышцы и связки плохо переносят рабочие веса. И в полную силу без разогрева не поработаешь.';
 const RECOVERY = ['Лёгкая прогулка 20–40 минут', 'Растяжка 10–15 минут', 'Мобилити для спины и плеч', 'Сон и отдых', 'Массаж / ролл / расслабление мышц', 'Тёплый душ', 'Пить больше воды'];
 const FINISH = {
   weak: ['Сегодня получилось не очень мощно. Это лучше, чем ничего, но в следующий раз попробуй дойти хотя бы до половины.',
@@ -309,7 +309,7 @@ function newWorkout(name, items, pid, opt) {
 function startProgram(pid, opt) {
   if (active()) { go('#/w'); return; }
   const p = progById(pid); if (!p) return;
-  if (!progEx(p).length) { alert('В этой тренировке пока нет упражнений. Добавь их во вкладке «Упражнения».'); return; }
+  if (!progEx(p).length) { tell('Тренировка пустая', 'В ней пока нет упражнений. Добавь их во вкладке «Упражнения».'); return; }
   if (!opt && settings().feel) { feelModal(pid); return; }
   newWorkout(p.name, p.items, p.id, opt);
   go('#/w');
@@ -317,7 +317,7 @@ function startProgram(pid, opt) {
 function startLight() {
   if (active()) { go('#/w'); return; }
   const all = lib();
-  if (all.length < LIGHT_SIZE) { alert('В библиотеке слишком мало упражнений для лёгкой тренировки. Добавь хотя бы 4.'); return; }
+  if (all.length < LIGHT_SIZE) { tell('Мало упражнений', 'Для лёгкой тренировки нужно хотя бы 4 упражнения в библиотеке.'); return; }
   const picked = all.slice().sort(() => Math.random() - 0.5).slice(0, LIGHT_SIZE).map((e) => ({ id: e.id, ss: false }));
   newWorkout(LIGHT, picked);
   go('#/w');
@@ -366,9 +366,9 @@ function finishEarly(o, next) {
   saveActive(a);
   beginExercise(next, true);
 }
-function warmDone(skip) {
+async function warmDone(skip) {
+  if (skip && !(await ask('Пропустить разминку?', SKIP_WARNING, { ok: 'Всё равно пропустить', no: 'Сделаю разминку', bad: true }))) return;
   const a = active(); if (!a) return;
-  if (skip && !confirm(SKIP_WARNING)) return;
   a.warm = Math.min(2, a.warm + 1);
   saveActive(a);
   if (a.warm < 2) route(); else beginExercise(nextTodo(a));
@@ -442,12 +442,16 @@ function compareMsg(name, sets) {
   if (cur === pm) return { kind: 'acc', text: `Вес такой же, как в прошлый раз (${fmtW(cur)} кг). Хорошая стабильность.` };
   return { kind: 'bad', text: `Сегодня вес ниже прошлого результата (${fmtW(cur)} против ${fmtW(pm)} кг). Это нормально, главное — техника и регулярность.` };
 }
-function finishExercise() {
+async function finishExercise(sure) {
   const a = active(); if (!a || a.cur == null) return;
   const grp = groupOf(a, a.cur);
   const need = settings().sets, short = grp.map((k) => a.list[k]).filter((x) => x.sets.length > 0 && x.sets.length < need);
-  if (short.length && !confirm(short.map((x) => `«${x.name}»: сделано ${x.sets.length} из ${need} подходов`).join('\n') + '\n\nЗакончить упражнение досрочно?')) return;
-  if (!grp.some((k) => a.list[k].sets.length)) { if (confirm('Ни одного подхода не записано. Пропустить упражнение?')) skipExercise(); return; }
+  const cur = a.list[a.cur].name, still = () => { const b = active(); return b && b.cur != null && b.list[b.cur].name === cur; }; // пока окно открыто, часы могли уйти дальше
+  if (!sure && short.length) {
+    if (await ask('Закончить досрочно?', short.map((x) => `«${x.name}»: сделано ${x.sets.length} из ${need} подходов`).join('\n'), { ok: 'Закончить упражнение', no: 'Доделаю подходы' }) && still()) finishExercise(true);
+    return;
+  }
+  if (!grp.some((k) => a.list[k].sets.length)) { if (await ask('Пропустить упражнение?', 'Ни одного подхода не записано.', { ok: 'Пропустить', no: 'Вернуться' }) && still()) skipExercise(); return; }
   const parts = [];
   let kind = 'acc';
   for (const k of grp) {
@@ -472,13 +476,15 @@ function skipExercise() {
   const n = nextTodo(a);
   if (n >= 0) beginExercise(n); else go('#/w');
 }
-function finishWorkout(mode) {
+async function finishWorkout(mode) {
   const a = active(); if (!a) return;
   if (!mode && settings().abs && !a.absOffered && a.type !== LIGHT && a.list.some((x) => x.st === 'done' || x.sets.length)
       && !a.list.some((x) => isAbsEx(x) && x.sets.length)) { stopRest(); go('#/w/abs'); return; }
   const doneN = a.list.filter((x) => x.st === 'done' || (x.sets.length && a.cur != null && groupOf(a, a.cur).includes(a.list.indexOf(x)))).length, total = countedList(a).length;
   if (!doneN) {
-    if (!confirm('Ни одного упражнения не выполнено — тренировка не сохранится. Закончить?')) return;
+    if (!(await ask('Закончить без записи?', 'Ни одного упражнения не выполнено, поэтому тренировка не сохранится.', { ok: 'Закончить', no: 'Продолжить тренировку', bad: true }))) return;
+    const b = active(); if (!b || b.id !== a.id) return;
+    if (b.list.some((x) => x.sets.length)) { finishWorkout(); return; } // подход успел прийти с часов
     S.del('active'); stopRest(); go('#/'); return;
   }
   if (!mode) {
@@ -506,8 +512,11 @@ function finishWorkout(mode) {
   go('#/done/' + w.id);
   if (settings().motiv) setTimeout(showMotiv, 900);
 }
-function cancelWorkout() {
-  if (!confirm('Отменить тренировку? Записанные подходы не сохранятся.')) return;
+async function cancelWorkout() {
+  const a = active(); if (!a) return;
+  const n = a.list.reduce((k, x) => k + x.sets.length, 0);
+  if (!(await ask('Отменить тренировку?', n ? `Записанные подходы (${n}) не сохранятся.` : 'Она не попадёт в историю.', { ok: 'Отменить тренировку', no: 'Продолжить тренировку', bad: true }))) return;
+  if ((active() || {}).id !== a.id) return;
   S.del('active'); stopRest(); go('#/');
 }
 
@@ -991,10 +1000,10 @@ function renderHome() {
     <div class="gap24"></div>
   </div>`);
 }
-function startManual(pid) {
+async function startManual(pid) {
   if (active()) { go('#/w'); return; }
   const p = progById(pid); if (!p) return;
-  if (!settings().feel && !confirm(`Начать тренировку «${p.name}»?`)) return;
+  if (!settings().feel && !(await ask('Начать тренировку?', p.name, { ok: 'Начать' }))) return;
   startProgram(pid);
 }
 function askManual() {
@@ -1581,7 +1590,7 @@ function heRender() {
 }
 function heDel(i) { heSync(); _he.sets.splice(i, 1); heRender(); }
 function heAdd() { heSync(); const l = _he.sets[_he.sets.length - 1] || { w: 0, r: 0 }; _he.sets.push({ w: l.w, r: l.r }); heRender(); }
-function heSave() {
+async function heSave() {
   heSync();
   const sets = [];
   for (const z of _he.sets) {
@@ -1589,7 +1598,9 @@ function heSave() {
     if (!(w >= 0) || !(r >= 0) || isNaN(w) || isNaN(r)) { toast('Проверь цифры'); return; }
     if (r > 0) sets.push({ w, r });
   }
-  if (sets.some((z) => z.r > 60) && !confirm('В одном подходе больше 60 повторов. Точно так?')) return;
+  const he = _he;
+  if (sets.some((z) => z.r > 60) && !(await ask('Точно так?', 'В одном подходе больше 60 повторов.', { ok: 'Да, сохранить', no: 'Исправлю' }))) return;
+  if (_he !== he) return;
   const all = hist(), w = all.find((x) => x.id === _he.wid); if (!w || !w.list[_he.xi]) return;
   const x = w.list[_he.xi], old = x.sets;
   x.sets = sets.map((z, i) => ({ ...(old[i] || {}), w: z.w, r: z.r }));
@@ -1618,8 +1629,8 @@ function toggleRec(id, kind) {
   S.set('workouts', all);
   toast(w.rec ? 'Записано: ' + recName(w) : 'Отметка снята'); route();
 }
-function delWorkout(id) {
-  if (!confirm('Удалить эту тренировку из истории? Это нельзя отменить.')) return;
+async function delWorkout(id) {
+  if (!(await ask('Удалить тренировку?', 'Она пропадёт из истории. Это нельзя отменить.', { ok: 'Удалить', bad: true }))) return;
   S.set('workouts', hist().filter((w) => w.id !== id)); go('#/progress');
 }
 
@@ -1655,7 +1666,7 @@ function saveBody() {
   const all = S.get('body', []).filter((x) => x.d !== d); all.push(rec); all.sort((a, b) => (a.d < b.d ? -1 : 1));
   S.set('body', all); toast('Сохранено'); renderBody();
 }
-function delBody(d) { if (!confirm('Удалить запись?')) return; S.set('body', S.get('body', []).filter((x) => x.d !== d)); renderBody(); }
+async function delBody(d) { if (!(await ask('Удалить запись?', dFull(d), { ok: 'Удалить', bad: true }))) return; S.set('body', S.get('body', []).filter((x) => x.d !== d)); renderBody(); }
 
 // ---------- УПРАЖНЕНИЯ И ТРЕНИРОВКИ ----------
 function renderLib() {
@@ -1726,9 +1737,9 @@ function progAddModal(id) {
     <button class="btn btn-ghost btn-sm" onclick="closeModal()">Готово</button></div>`);
 }
 function progAdd(id, exId) { progUpd(id, (p) => { p.items.push({ id: exId, ss: false }); }); renderProgEdit(id); progAddModal(id); toast('Добавлено'); }
-function progDelete(id) {
+async function progDelete(id) {
   const p = progById(id); if (!p) return;
-  if (!confirm(`Удалить тренировку «${p.name}»? Упражнения и история останутся.`)) return;
+  if (!(await ask('Удалить тренировку?', `«${p.name}» уберётся из расписания. Упражнения и история останутся.`, { ok: 'Удалить', bad: true }))) return;
   S.set('programs', progs().filter((x) => x.id !== id));
   S.set('schedule', sched().map((v) => (v === id ? 'rest' : v)));
   scheduleReminders(); go('#/lib');
@@ -1773,7 +1784,7 @@ function pickPhoto() {
       _editPhoto = c.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);
       const p = $('#phPrev'); p.style.backgroundImage = `url('${_editPhoto}')`; p.textContent = ''; p.classList.add('has');
     };
-    img.onerror = () => alert('Не получилось открыть картинку');
+    img.onerror = () => tell('Не получилось открыть картинку');
     img.src = url;
   };
   inp.click();
@@ -1783,7 +1794,7 @@ function saveEx(id, forProg) {
   const name = $('#fName').value.trim().replace(/\s+/g, ' ');
   if (!name) { toast('Введи название'); return; }
   const all = lib();
-  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id)) { alert('Упражнение с таким названием уже есть'); return; }
+  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id)) { tell('Такое название уже есть', 'Назови упражнение по-другому.'); return; }
   let e = id ? all.find((x) => x.id === id) : null;
   const oldName = e ? e.name : null;
   if (!e) { e = { id: uid('x') }; all.push(e); }
@@ -1810,9 +1821,9 @@ function saveEx(id, forProg) {
   toast('Сохранено');
   go(forProg ? '#/prog/' + forProg : '#/lib');
 }
-function deleteEx(id) {
+async function deleteEx(id) {
   const e = exById(id); if (!e) return;
-  if (!confirm(`Удалить «${e.name}»? Оно уберётся из всех тренировок, история подходов сохранится.`)) return;
+  if (!(await ask('Удалить упражнение?', `«${e.name}» уберётся из всех тренировок. История подходов сохранится.`, { ok: 'Удалить', bad: true }))) return;
   S.set('lib', lib().filter((x) => x.id !== id));
   const ps = progs(); ps.forEach((p) => { p.items = p.items.filter((i) => i.id !== id); if (p.items.length) p.items[p.items.length - 1].ss = false; }); S.set('programs', ps);
   go('#/lib');
@@ -1900,7 +1911,7 @@ function dbAdd(k, p) {
   const name = $('#daName').value.trim().replace(/\s+/g, ' ');
   if (!name) { toast('Введи название'); return; }
   const all = lib();
-  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase())) { alert('Упражнение с таким названием уже есть — измени название'); return; }
+  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase())) { tell('Такое название уже есть', 'Назови упражнение по-другому.'); return; }
   const ex = { id: uid('x'), name, muscle: musRu(e.m), desc: e.i.join('\n'), yt: '', photo: dbImg(e.k, 0), photo2: e.im > 1 ? dbImg(e.k, 1) : '', src: e.id, note: '', goal: '' };
   all.push(ex); S.set('lib', all);
   const want = new Set([...document.querySelectorAll('#daProgs button.on')].map((b) => b.dataset.id));
@@ -1965,10 +1976,10 @@ async function checkUpdate(manual) {
     if (info && info.ver && verCmp(info.ver, APP_VERSION) > 0) st.avail = info;
     S.set('upd', st);
     if (st.avail) { if (manual) updateModal(); else if ((location.hash || '#/') === '#/') renderHome(); }
-    else if (manual) alert(`У тебя последняя версия — ${APP_VERSION}.`);
+    else if (manual) tell('Обновлений нет', `У тебя последняя версия — ${APP_VERSION}.`);
     if ((location.hash || '') === '#/settings') renderSettings();
   } catch (e) {
-    if (manual) alert('Не удалось проверить обновление: ' + (e.message || 'нет интернета?'));
+    if (manual) tell('Не удалось проверить обновление', e.message || 'Похоже, нет интернета.');
   }
 }
 function updateModal() {
@@ -1985,7 +1996,7 @@ async function installUpdate() {
   toast('Проверяю последнюю версию…');
   try { await checkUpdate(false); } catch {}
   const u = updState().avail;
-  if (!u) { closeModal(); alert(`У тебя уже последняя версия — ${APP_VERSION}.`); return; }
+  if (!u) { closeModal(); tell('Обновлений нет', `У тебя уже последняя версия — ${APP_VERSION}.`); return; }
   // страховка: свежая копия данных в «Загрузки/IRON» перед обновлением
   if (window.Android && Android.saveFileB64) { try { saveFile(`IRON-перед-обновлением-${isoDay()}.json`, 'application/json', backupData(), true); } catch {} }
   openUrl(u.url); closeModal();
@@ -2095,7 +2106,7 @@ function showErrLog() {
     <div class="gap14"></div><button class="btn btn-primary" onclick="copyErrLog()">Скопировать отчёт</button>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Закрыть</button>`);
 }
-function clearErrLog() { if (!confirm('Очистить журнал ошибок?')) return; S.del('errlog'); renderSettings(); }
+async function clearErrLog() { if (!(await ask('Очистить журнал ошибок?', '', { ok: 'Очистить' }))) return; S.del('errlog'); renderSettings(); }
 function notifStatus() {
   try { const s = String(Android.notifStatus()); return { n: /n=true/.test(s), e: /e=true/.test(s) }; } catch { return { n: true, e: true }; }
 }
@@ -2109,15 +2120,15 @@ function notifBoxHtml() {
 }
 function testVibro() {
   vibrate();
-  setTimeout(() => {
-    if (!confirm('Телефон сейчас завибрировал?\n\n«ОК» — да, «Отмена» — нет.')) {
-      alert('Вибрация выключена в настройках телефона.\n\nОткрой: Настройки → Звук и вибрация → Вибрация и тактильный отклик.\nВключи «Использовать вибрацию», а также «Вибрация будильника» и «Вибрация при уведомлениях».\n\nЕщё проверь: не стоит ли режим звука «Без звука» (кнопка громкости → значок колокольчика).');
+  setTimeout(async () => {
+    if (!(await ask('Телефон завибрировал?', '', { ok: 'Да', no: 'Нет' }))) {
+      tell('Вибрация выключена в настройках телефона', 'Открой: Настройки → Звук и вибрация → Вибрация и тактильный отклик.\nВключи «Использовать вибрацию», а также «Вибрация будильника» и «Вибрация при уведомлениях».\n\nЕщё проверь: не стоит ли режим звука «Без звука» (кнопка громкости → значок колокольчика).');
     } else toast('Вибрация работает');
   }, 2800);
 }
 function testNotif() {
   try { Android.notifyAt(2, String(Date.now() + 10000), 'IRON · проверка', 'Уведомления работают — таймер отдыха разбудит тебя'); } catch {}
-  alert('Через 10 секунд придёт уведомление с вибрацией.\n\nПогаси экран кнопкой питания прямо сейчас и подожди.');
+  tell('Сигнал через 10 секунд', 'Придёт уведомление с вибрацией. Погаси экран кнопкой питания прямо сейчас и подожди.');
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (location.hash || '') === '#/settings' && $('#notifBox')) $('#notifBox').innerHTML = notifBoxHtml(); });
 function setSched(i, v) { const sc = sched().slice(); sc[i] = v; S.set('schedule', sc); scheduleReminders(); toast('Расписание сохранено'); }
@@ -2132,9 +2143,9 @@ function setSetting(k, v) {
   }
   renderSettings();
 }
-function resetAll() {
-  if (!confirm('Стереть всю историю тренировок? Упражнения, тренировки и настройки останутся.')) return;
-  if (!confirm('Точно? Это нельзя отменить.')) return;
+async function resetAll() {
+  if (!(await ask('Стереть всю историю?', 'Все записанные тренировки удалятся. Упражнения, программы и настройки останутся.', { ok: 'Стереть историю', bad: true }))) return;
+  if (!(await ask('Точно стереть?', `Тренировок в истории: ${hist().length}. Это нельзя отменить.`, { ok: 'Да, стереть навсегда', bad: true }))) return;
   S.set('workouts', []); S.del('active'); stopRest(); go('#/');
 }
 
@@ -2144,7 +2155,7 @@ function saveFile(name, mime, text, silent) {
   const u8 = new TextEncoder().encode(text);
   if (window.Android && Android.saveFileB64) {
     const res = Android.saveFileB64(name, mime, u8ToB64(u8));
-    if (!silent) alert(res === 'ok' ? 'Файл сохранён в «Загрузки/IRON»:\n' + name : 'Не удалось сохранить файл: ' + res);
+    if (!silent) { if (res === 'ok') tell('Файл сохранён', 'Папка «Загрузки/IRON»:\n' + name); else tell('Не удалось сохранить файл', String(res)); }
     return res === 'ok';
   }
   if (silent) return false;
@@ -2155,7 +2166,7 @@ function saveFile(name, mime, text, silent) {
 }
 function exportCSV() {
   const ws = hist().filter((w) => w.status === 'completed').sort((a, b) => (a.start < b.start ? -1 : 1));
-  if (!ws.length) { alert('Пока нечего экспортировать — заверши хотя бы одну тренировку.'); return; }
+  if (!ws.length) { tell('Пока нечего экспортировать', 'Заверши хотя бы одну тренировку.'); return; }
   const q = (v) => { const s = String(v ?? '').replace(/"/g, '""'); return /[";\n]/.test(s) ? `"${s}"` : s; };
   const c = (v) => String(v).replace('.', ',');
   const rows = [['Дата', 'День недели', 'Тренировка', 'Упражнение', 'Мышцы', 'Подход', 'Вес (кг)', 'Повторы', 'Макс за день (кг)', '1ПМ расчётный (кг)', 'Рекорд']];
@@ -2202,14 +2213,14 @@ function backupImport() {
   const inp = document.createElement('input'); inp.type = 'file';
   inp.onchange = () => {
     const f = inp.files && inp.files[0]; if (!f) return;
-    f.text().then((t) => {
-      let j; try { j = JSON.parse(t); } catch { alert('Это не файл резервной копии IRON'); return; }
+    f.text().then(async (t) => {
+      let j; try { j = JSON.parse(t); } catch { tell('Не тот файл', 'Это не резервная копия IRON.'); return; }
       const data = j && j.app === 'IRON' && j.data;
-      if (!data || !Object.keys(data).length) { alert('В файле нет данных IRON'); return; }
-      if (!confirm('Заменить все данные на телефоне данными из копии от ' + (j.saved ? new Date(j.saved).toLocaleString('ru-RU') : '?') + '?')) return;
+      if (!data || !Object.keys(data).length) { tell('Не тот файл', 'В нём нет данных IRON.'); return; }
+      if (!(await ask('Восстановить из копии?', `Копия от ${j.saved ? new Date(j.saved).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '?'}. Она заменит все данные в этом приложении.`, { ok: 'Восстановить', bad: true }))) return;
       Object.keys(localStorage).filter((k) => k.indexOf(P) === 0 && k !== P + 'coachKey').forEach((k) => localStorage.removeItem(k));
       Object.entries(data).forEach(([k, v]) => { if (k.indexOf(P) === 0) localStorage.setItem(k, v); });
-      alert('Данные восстановлены'); location.hash = '#/'; location.reload();
+      try { sessionStorage.setItem('ironRestored', '1'); } catch {} location.hash = '#/'; location.reload();
     });
   };
   inp.click();
@@ -2281,6 +2292,7 @@ function goBack(fallback) {
   go(prev && !prev.startsWith('#/w') && !prev.startsWith('#/done') && prev !== cur ? prev : fallback);
 }
 window.__androidBack = function () {
+  if (askClose()) return;
   if (closeModal()) return;
   const h = location.hash || '#/';
   if (h.startsWith('#/ex/')) { const a = active(); go(a && a.cur != null ? '#/w/ex' : '#/progress'); return; }
@@ -2314,6 +2326,7 @@ document.addEventListener('DOMContentLoaded', () => {
   scheduleReminders();
   syncVibe();
   autoBackup(false);
+  try { if (sessionStorage.getItem('ironRestored')) { sessionStorage.removeItem('ironRestored'); tell('Данные восстановлены', `Тренировок в истории: ${hist().filter((w) => w.status === 'completed').length}.`); } } catch {}
   (function resume() {
     const a = active(); const h = location.hash || '#/';
     if (a && openIdx(a) >= 0 && a.warm >= 2 && h !== '#/w/ex') { resumeWorkout(); toast('Продолжаем: ' + a.list[openIdx(a)].name); }

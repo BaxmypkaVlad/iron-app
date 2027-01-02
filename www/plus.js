@@ -187,9 +187,9 @@ function genStart() {
   const items = _gen.list.map((k) => ({ id: ensureDbK(k).id, ss: false }));
   newWorkout(genName(), items); haptic(20); go('#/w');
 }
-function genSave() {
+async function genSave() {
   if (!_gen || !_gen.list.length) return;
-  const name = prompt('Название тренировки', genName()); if (!name || !name.trim()) return;
+  const name = await askText('Название тренировки', genName()); if (!name || !_gen) return;
   const ps = progs(); const p = { id: uid('p'), name: name.trim(), items: _gen.list.map((k) => ({ id: ensureDbK(k).id, ss: false })) };
   ps.push(p); S.set('programs', ps); toast('Сохранено. Назначить день — в «Настройках»'); go('#/prog/' + p.id);
 }

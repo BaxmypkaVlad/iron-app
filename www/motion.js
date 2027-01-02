@@ -120,8 +120,8 @@ const Motion = window.Motion = (() => {
   const HERO = '.ex-hero, .photo-prev';
   const img = (el) => el.style.backgroundImage;
   const named = new Set();
-  const name = (el, n) => { el.style.viewTransitionName = n; named.add(el); };
-  const unname = () => { named.forEach((el) => { el.style.viewTransitionName = ''; }); named.clear(); };
+  const name = (el, n) => { el.style.setProperty('view-transition-name', n, 'important'); named.add(el); };
+  const unname = () => { named.forEach((el) => el.style.removeProperty('view-transition-name')); named.clear(); };
   function run(k, work) {
     const id = ++_vt;
     root.dataset.nav = k;
@@ -145,7 +145,7 @@ const Motion = window.Motion = (() => {
     _tap = null;
     const pic = src && img(src);
     if (src) name(src, 'photo');
-    const sheet = document.querySelector('.modal-bg'); if (sheet) name(sheet, 'sheet');
+    const sheet = [...document.querySelectorAll('.modal-bg')].pop(); if (sheet) name(sheet, 'sheet');
     run(k, () => {
       _quiet = true; try { _route(); } finally { _quiet = false; }
       document.querySelectorAll('.modal-bg.ghost').forEach((g) => g.remove());
@@ -167,22 +167,20 @@ const Motion = window.Motion = (() => {
     const m = $('#modal-root .modal'), h2 = m.offsetHeight;
     if (Math.abs(h2 - h) > 4) m.animate([{ height: h + 'px' }, { height: h2 + 'px' }], { duration: 300, easing: 'cubic-bezier(.32,.72,0,1)' });
   };
-  const _close = closeModal;
-  closeModal = function () {
-    const bg = $('#modal-root .modal-bg');
+  function sheetOut(bg) {
     if (bg && on() && !_quiet && !document.hidden) {
       const m = bg.querySelector('.modal'), y = m.scrollTop, g = bg.cloneNode(true);
-      g.classList.remove('swap'); g.classList.add('ghost'); g.removeAttribute('onclick');
+      g.classList.remove('swap'); g.classList.add('ghost'); g.removeAttribute('onclick'); g.style.zIndex = getComputedStyle(bg).zIndex;
       g.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
       document.body.appendChild(g); g.querySelector('.modal').scrollTop = y;
       if (m._dy) { g.querySelector('.modal').style.cssText += `;animation:none;transform:translateY(${m._dy}px);transition:transform .2s ease-in`; requestAnimationFrame(() => requestAnimationFrame(() => { g.querySelector('.modal').style.transform = 'translateY(105%)'; })); }
       setTimeout(() => g.remove(), 280);
     }
-    return _close();
-  };
-  (() => {
+  }
+  const _close = closeModal;
+  closeModal = function () { sheetOut($('#modal-root .modal-bg')); return _close(); };
+  [[$('#modal-root'), () => closeModal()], [$('#ask-root'), () => askClose()]].forEach(([box, shut]) => {
     let d = null;
-    const box = $('#modal-root');
     box.addEventListener('touchstart', (e) => {
       const m = e.target.closest('.modal'); d = null;
       if (!m || !on() || e.touches.length !== 1 || e.target.closest('input, textarea, select')) return;
@@ -201,11 +199,11 @@ const Motion = window.Motion = (() => {
       if (!d || !d.go) { d = null; return; }
       const { m, t } = d, dy = m._dy; d = null;
       const v = dy / Math.max(1, Date.now() - t);
-      if (e.type === 'touchend' && (dy > m.offsetHeight * 0.32 || (v > 0.55 && dy > 40))) { closeModal(); return; }
+      if (e.type === 'touchend' && (dy > m.offsetHeight * 0.32 || (v > 0.55 && dy > 40))) { shut(); return; }
       m._dy = 0; m.style.transition = 'transform .34s cubic-bezier(.22,.9,.28,1)'; m.style.transform = 'none';
     };
     box.addEventListener('touchend', end); box.addEventListener('touchcancel', end);
-  })();
+  });
 
   // ---------- соседнее упражнение: экран едет за пальцем ----------
   let _swiped = false;
@@ -285,5 +283,5 @@ const Motion = window.Motion = (() => {
     requestAnimationFrame(f); haptic([18, 40, 18]);
   }
 
-  return { on, sync, before, after, ghost };
+  return { on, sync, before, after, ghost, sheetOut };
 })();

@@ -172,7 +172,7 @@ async function coachConnect() {
     else if (!r.ok) msg = 'GitHub ответил ' + r.status + '. Попробуй позже.';
     else if (!(await r.json()).private) msg = 'Репозиторий iron-reports открыт для всех, отчёты туда не отправляю. Сделай его закрытым.';
   } catch (e) { msg = e instanceof CoachErr ? e.message : 'Нет связи с GitHub. Проверь интернет.'; }
-  if (msg) { alert(msg); if (b.isConnected) { b.disabled = false; b.textContent = 'Подключить'; } return; }
+  if (msg) { tell('Не получилось подключить', msg); if (b.isConnected) { b.disabled = false; b.textContent = 'Подключить'; } return; }
   S.set('coachKey', key); S.del('coach');
   if (window.Android && Android.askNotifications) { try { Android.askNotifications(); } catch {} }
   if ((location.hash || '') === '#/coach') renderCoach();
@@ -183,7 +183,7 @@ async function coachNow() {
   toast('Проверяю…'); const n = coachAdv().length; await coachSync(true);
   const s = coachSt(); toast(s.err ? s.err : Date.now() - s.poll > 60e3 ? 'Нет связи с GitHub' : coachAdv().length > n ? 'Пришли новые советы' : 'Новых советов пока нет');
 }
-function coachOff() { if (!confirm('Отключить ИИ-тренера? Ключ удалится с телефона, полученные советы останутся.')) return; S.del('coachKey'); S.del('coach'); coachAlarm(); renderCoach(); }
+async function coachOff() { if (!(await ask('Отключить ИИ-тренера?', 'Ключ удалится с телефона, полученные советы останутся.', { ok: 'Отключить', bad: true }))) return; S.del('coachKey'); S.del('coach'); coachAlarm(); renderCoach(); }
 function coachSettingsRow() { const st = coachSt(); return `<button class="row" style="margin-bottom:10px" onclick="go('#/coach')"><div class="mark">ИИ</div><div class="mid"><div class="t">ИИ-тренер</div><div class="s">${!coachKey() ? 'Советы раз в неделю по твоим тренировкам' : st.err ? 'Нужен новый ключ' : st.last ? 'Отчёт отправлен ' + dShort(st.last) : 'Подключён'}</div></div><div class="r faint">›</div></button>`; }
 
 document.addEventListener('DOMContentLoaded', () => { setTimeout(() => coachSync(), 1500); });

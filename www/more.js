@@ -154,7 +154,7 @@ function goalSave() {
   const G = goals(); G.push({ id: uid('g'), kind: v === '__body' ? 'body' : 'ex', ex: v === '__body' ? '' : v, target: t, start, by, made: isoDay() });
   S.set('goals', G); closeModal(); toast('Цель поставлена'); renderGoals();
 }
-function goalDel(id) { if (!confirm('Удалить цель?')) return; S.set('goals', goals().filter((g) => g.id !== id)); renderGoals(); }
+async function goalDel(id) { if (!(await ask('Удалить цель?', goalTitle(goals().find((g) => g.id === id) || {}), { ok: 'Удалить', bad: true }))) return; S.set('goals', goals().filter((g) => g.id !== id)); renderGoals(); }
 
 // ---------- ПО НЕДЕЛЯМ ----------
 let _wk = 'ton';
@@ -230,7 +230,7 @@ function bphAdd() {
       const L = S.get('bphotos', []); L.push({ id: uid('ph'), d, img: c.toDataURL('image/jpeg', 0.75) });
       S.set('bphotos', L); toast('Фото добавлено · ' + dShort(d)); renderBody();
     };
-    img.onerror = () => alert('Не получилось открыть картинку');
+    img.onerror = () => tell('Не получилось открыть картинку');
     img.src = url;
   };
   inp.click();
@@ -242,7 +242,7 @@ function bphView(id) {
     <img class="bph-big" src="${p.img}" alt="">
     <div class="gap14"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="bphDel('${p.id}')">Удалить</button><button class="btn btn-dark btn-sm" onclick="closeModal()">Закрыть</button></div>`);
 }
-function bphDel(id) { if (!confirm('Удалить фото?')) return; S.set('bphotos', S.get('bphotos', []).filter((x) => x.id !== id)); closeModal(); renderBody(); }
+async function bphDel(id) { if (!(await ask('Удалить фото?', 'Это нельзя отменить.', { ok: 'Удалить', bad: true }))) return; S.set('bphotos', S.get('bphotos', []).filter((x) => x.id !== id)); closeModal(); renderBody(); }
 function bphCompare(a, b) {
   const L = bph(); if (L.length < 2) return;
   a = a || L[0].id; b = b || L[L.length - 1].id;

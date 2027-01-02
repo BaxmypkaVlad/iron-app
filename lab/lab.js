@@ -2,7 +2,7 @@
    Здесь всё, что не даёт пробной версии мешать основной: свои файлы копий, без обновлений, отчётов тренеру и часов. */
 'use strict';
 
-const LAB_VER = '1';
+const LAB_VER = '2';
 
 // Первый запуск или данные только что перенесены из основной IRON: выключаем то, что задвоилось бы.
 (() => {
@@ -14,7 +14,7 @@ const LAB_VER = '1';
 })();
 
 autoCheckUpdate = () => {};
-checkUpdate = async (manual) => { if (manual) alert('Это тестовая версия. Новую сборку Claude пришлёт файлом в чат, основная IRON обновляется сама по себе.'); };
+checkUpdate = async (manual) => { if (manual) tell('Это тестовая версия', 'Новую сборку Claude пришлёт файлом в чат. Основная IRON обновляется сама по себе.'); };
 coachSync = () => Promise.resolve(false);
 coachConnect = async () => toast('Отчёты отправляет только основная IRON');
 coachSettingsRow = () => '';

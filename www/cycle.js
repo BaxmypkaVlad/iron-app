@@ -312,8 +312,9 @@ function cycKeep() {
   S.set('cycle', { n: c.n + 1, at: new Date().toISOString(), ins: [], outs: c.outs, ch: cycChallenges()[0], prev: null });
   S.del('cycDraft'); S.del('cycSnooze'); go('#/'); toast('Оставил программу ещё на месяц');
 }
-function cycUndo() {
-  const c = cycle(); if (!c.prev || !confirm('Вернуть упражнения прошлого месяца? История и рекорды останутся.')) return;
+async function cycUndo() {
+  if (!cycle().prev || !(await ask('Вернуть прошлую программу?', 'Вернутся упражнения прошлого месяца. История и рекорды останутся.', { ok: 'Вернуть' }))) return;
+  const c = cycle(); if (!c.prev) return;
   const ps = progs();
   c.prev.ps.forEach((o) => { const p = ps.find((x) => x.id === o.pid); if (p) p.items = o.items.filter((i) => exById(i.id)); });
   S.set('programs', ps); S.set('cycle', { ...c.prev.last, prev: null });
