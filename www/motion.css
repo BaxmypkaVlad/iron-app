@@ -1,0 +1,157 @@
+/* IRON — плавность: переходы между экранами, окна, отклик на касания. Логика в motion.js.
+   Всё действует только при html.mo, поэтому «Настройки → Анимация → Выключены» возвращает прежний вид. */
+:root {
+  --e-out: cubic-bezier(.22,.9,.28,1);
+  --e-page: cubic-bezier(.32,.72,0,1);
+  --e-spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+}
+
+/* ---------- экран за экраном ---------- */
+html.mo .screen { animation: none; }
+html.mo:active-view-transition { overflow-anchor: none; }
+html.mo .nav { view-transition-name: nav; }
+html.mo .nav .pill { view-transition-name: nav-pill; }
+html.mo .rest:not(.hidden) { view-transition-name: rest; }
+html.mo .toast.on { view-transition-name: toast; }
+html.mo .undo-bar.on { view-transition-name: undo; }
+::view-transition { pointer-events: none; background: var(--bg); }
+::view-transition-group(*) { animation-duration: .38s; animation-timing-function: var(--e-page); }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-group(nav) { z-index: 20; }
+::view-transition-group(nav-pill) { z-index: 21; animation-duration: .42s; }
+::view-transition-group(rest) { z-index: 30; }
+::view-transition-group(sheet) { z-index: 50; }
+::view-transition-group(toast), ::view-transition-group(undo) { z-index: 60; }
+::view-transition-old(nav), ::view-transition-old(rest), ::view-transition-old(toast), ::view-transition-old(undo), ::view-transition-old(nav-pill) { animation: none; display: none; }
+::view-transition-new(nav), ::view-transition-new(rest), ::view-transition-new(toast), ::view-transition-new(undo), ::view-transition-new(nav-pill) { animation: none; }
+::view-transition-old(nav):only-child, ::view-transition-old(rest):only-child { display: block; animation: vt-down .3s var(--e-page) both; }
+::view-transition-new(nav):only-child, ::view-transition-new(rest):only-child { animation: vt-up .38s var(--e-page) both; }
+::view-transition-old(toast):only-child, ::view-transition-old(undo):only-child, ::view-transition-old(nav-pill):only-child { display: block; animation: vt-out .18s both; }
+
+/* вглубь: новый экран наезжает справа, старый уходит вглубь; назад — обратно */
+html[data-nav=fwd]::view-transition-new(root) { animation: vt-in-r .38s var(--e-page) both; }
+html[data-nav=fwd]::view-transition-old(root) { animation: vt-away .38s var(--e-page) both; }
+html[data-nav=back]::view-transition-old(root) { animation: vt-out-r .36s var(--e-page) both; z-index: 1; }
+html[data-nav=back]::view-transition-new(root) { animation: vt-return .36s var(--e-page) both; }
+/* вкладки: сдвиг в сторону выбранной вкладки */
+html[data-nav=tab-r]::view-transition-old(root) { animation: vt-tab-out-l .2s ease-in both; }
+html[data-nav=tab-r]::view-transition-new(root) { animation: vt-tab-in-r .36s .05s var(--e-out) both; }
+html[data-nav=tab-l]::view-transition-old(root) { animation: vt-tab-out-r .2s ease-in both; }
+html[data-nav=tab-l]::view-transition-new(root) { animation: vt-tab-in-l .36s .05s var(--e-out) both; }
+/* соседнее упражнение: оба экрана едут вместе, как страницы */
+html[data-nav=next]::view-transition-old(root) { animation: vt-out-l .34s var(--e-page) both; }
+html[data-nav=next]::view-transition-new(root) { animation: vt-in-r .34s var(--e-page) both; }
+html[data-nav=prev]::view-transition-old(root) { animation: vt-out-r .34s var(--e-page) both; }
+html[data-nav=prev]::view-transition-new(root) { animation: vt-in-l .34s var(--e-page) both; }
+/* фото упражнения вырастает из строки списка и возвращается в неё */
+html[data-nav=photo]::view-transition-old(root) { animation: vt-out .2s ease both; }
+html[data-nav=photo]::view-transition-new(root) { animation: vt-soft-up .36s var(--e-out) both; }
+html[data-nav=photo-back]::view-transition-old(root) { animation: vt-out .18s ease both; z-index: 1; }
+html[data-nav=photo-back]::view-transition-new(root) { animation: vt-return .36s var(--e-out) both; }
+::view-transition-group(photo) { z-index: 10; animation-duration: .42s; }
+::view-transition-image-pair(photo) { overflow: clip; border-radius: 8px; }
+::view-transition-old(photo), ::view-transition-new(photo) { width: 100%; height: 100%; object-fit: cover; mix-blend-mode: normal; animation: none; }
+::view-transition-old(photo) { z-index: 1; animation: vt-out .26s .06s ease both; } /* старый снимок тает поверх нового: без белой вспышки */
+::view-transition-new(photo):only-child { animation: vt-fade .2s ease both; }
+/* итог тренировки и начало: экран проявляется с лёгким увеличением */
+html[data-nav=zoom]::view-transition-old(root) { animation: vt-zoom-out .24s ease-in both; }
+html[data-nav=zoom]::view-transition-new(root) { animation: vt-zoom-in .42s .04s var(--e-out) both; }
+/* открытое окно уезжает вниз вместе с переходом */
+::view-transition-old(sheet) { animation: vt-down .28s ease-in both; }
+
+@keyframes vt-in-r { from { transform: translateX(100%); } }
+@keyframes vt-in-l { from { transform: translateX(-100%); } }
+@keyframes vt-out-r { to { transform: translateX(100%); } }
+@keyframes vt-out-l { to { transform: translateX(-100%); } }
+@keyframes vt-away { to { transform: translateX(-26%); filter: brightness(.45); } }
+@keyframes vt-return { from { transform: translateX(-26%); filter: brightness(.45); } }
+@keyframes vt-tab-out-l { to { transform: translateX(-12%); opacity: 0; } }
+@keyframes vt-tab-out-r { to { transform: translateX(12%); opacity: 0; } }
+@keyframes vt-tab-in-r { from { transform: translateX(22%); opacity: 0; } }
+@keyframes vt-tab-in-l { from { transform: translateX(-22%); opacity: 0; } }
+@keyframes vt-soft-up { from { transform: translateY(36px); opacity: 0; } }
+@keyframes vt-zoom-out { to { transform: scale(1.05); opacity: 0; } }
+@keyframes vt-zoom-in { from { transform: scale(.93); opacity: 0; } }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-down { to { transform: translateY(110%); } }
+@keyframes vt-up { from { transform: translateY(110%); } }
+
+/* ---------- карточки появляются по очереди ---------- */
+html.mo .screen.cascade .pad > *:not(.list):not(.wk-foot), html.mo .screen.cascade .pad > .list > * { animation: rise .5s var(--e-out) backwards; animation-delay: calc(min(var(--i, 0), 9) * 32ms + 10ms); }
+@keyframes rise { from { opacity: 0; translate: 0 22px; } }
+html.mo .screen.cascade .hero { animation-name: rise-hero; }
+@keyframes rise-hero { from { opacity: 0; scale: .955; translate: 0 14px; } }
+html.mo .screen.enter .bar i, html.mo .screen.enter .mg-bar i { transform-origin: left; animation: growX .8s .25s var(--e-out) backwards; }
+@keyframes growX { from { transform: scaleX(0); } }
+
+/* графики рисуются, когда до них долистали */
+html.mo .ch-wait rect, html.mo .ch-wait circle, html.mo .ch-wait path { opacity: 0; }
+html.mo .ch-go rect { transform-box: fill-box; transform-origin: bottom; animation: growY .6s var(--e-out) backwards; animation-delay: calc(var(--i, 0) * 32ms); }
+@keyframes growY { from { transform: scaleY(0); } }
+html.mo .ch-go path[pathLength] { stroke-dasharray: 1 1; animation: draw .95s var(--e-page) backwards; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+html.mo .ch-go path:not([pathLength]) { animation: vt-fade .6s .45s ease backwards; }
+html.mo .ch-go circle { transform-box: fill-box; transform-origin: center; animation: dot .35s var(--e-spring) backwards; animation-delay: calc(var(--i, 0) * 50ms + 180ms); }
+@keyframes dot { from { transform: scale(0); } }
+@keyframes vt-fade { from { opacity: 0; } }
+
+/* ---------- окна ---------- */
+html.mo .modal-bg { animation: bg-in .26s ease; }
+html.mo .modal { animation: sheet-in .44s var(--e-page); overscroll-behavior: contain; position: relative; }
+html.mo .modal::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #3a3d44; }
+html.mo .modal-bg.swap, html.mo .modal-bg.swap .modal { animation: none; }
+html.mo .modal-bg.swap .modal > * { animation: vt-fade .26s ease; }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+.ghost { pointer-events: none !important; view-transition-name: none !important; }
+html.mo .modal-bg.ghost { animation: bg-out .26s ease forwards; }
+html.mo .modal-bg.ghost .modal { animation: sheet-out .26s cubic-bezier(.4,0,1,1) forwards; }
+@keyframes bg-in { from { background: rgba(0,0,0,0); } }
+@keyframes bg-out { to { background: rgba(0,0,0,0); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+
+/* ---------- таймер отдыха, подсказки ---------- */
+html.mo .rest { animation: rest-in .5s var(--e-spring); }
+html.mo .rest.hidden { animation: none; }
+html.mo .rest .bar i { transition: width .25s linear; }
+html.mo .rest.over { animation: rest-over .9s ease 2; }
+html.mo .rest.rest-out { animation: rest-out .24s ease-in forwards; }
+@keyframes rest-in { from { translate: 0 130%; opacity: 0; } }
+@keyframes rest-out { to { translate: 0 130%; opacity: 0; } }
+@keyframes rest-over { 50% { scale: 1.03; box-shadow: 0 0 0 7px rgba(91,194,122,.18), 0 10px 30px rgba(0,0,0,.5); } }
+html.mo .toast { transition: transform .5s var(--e-spring); }
+html.mo .toast:not(.on) { transition: transform .24s ease-in; }
+
+/* ---------- подходы ---------- */
+html.mo .set.set-new { animation: set-in .55s var(--e-spring), set-flash 1.1s ease; }
+html.mo .set.set-pr { animation: set-in .6s var(--e-spring), pr-flash 1.8s ease; }
+@keyframes set-in { from { opacity: 0; scale: .86; translate: 0 18px; } }
+@keyframes set-flash { 0%, 30% { border-color: var(--good); background: rgba(91,194,122,.2); } }
+@keyframes pr-flash { 0%, 45% { border-color: var(--accent); background: rgba(227,179,65,.26); box-shadow: 0 0 26px rgba(227,179,65,.45); } }
+html.mo .mark.done .mk-ic path { stroke-dasharray: 24; }
+html.mo .screen.enter .mark.done .mk-ic path { animation: tick .45s .3s ease backwards; }
+@keyframes tick { from { stroke-dashoffset: 24; } }
+html.mo .ex-dots i { transition: none; }
+
+/* ---------- касания ---------- */
+html.mo :is(.btn, .row, .type-card, .tpl-card, .sgrp-h, .mini, .ic-btn, .nav a, .goal-mini, .hedit, .stepper button, .seg button, .feel-row button, .rate button) { position: relative; }
+html.mo .btn, html.mo .type-card, html.mo .ic-btn, html.mo .stepper button, html.mo .feel-row button, html.mo .rate button, html.mo .goal-mini, html.mo .cal .d { transition: transform .32s var(--e-spring), background-color .2s ease, border-color .2s ease, color .2s ease; }
+html.mo .row, html.mo .tpl-card, html.mo .mini, html.mo .chip2, html.mo .seg button { transition: transform .32s var(--e-spring), background-color .2s ease, border-color .2s ease, color .2s ease; }
+html.mo .btn:active { transform: scale(.965); transition-duration: .09s; filter: none; }
+html.mo :is(.type-card, .goal-mini, .row[onclick], .tpl-card):active { transform: scale(.975); transition-duration: .09s; }
+html.mo :is(.ic-btn, .stepper button, .mini, .feel-row button, .rate button, .seg button, .cal .d):active { transform: scale(.9); transition-duration: .07s; }
+html.mo .feel-row button.on, html.mo .rate button.on.pick { animation: pick .4s var(--e-spring); }
+@keyframes pick { from { scale: .82; } }
+.rip { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.rip i { position: absolute; border-radius: 50%; background: currentColor; opacity: .16; animation: rip .55s ease-out forwards; }
+@keyframes rip { from { transform: scale(0); } 55% { opacity: .14; } to { transform: scale(1); opacity: 0; } }
+html.mo .sgrp { overflow: clip; }
+html.mo .sgrp-b { animation: none; }
+
+/* ---------- вкладки ---------- */
+.nav a { position: relative; }
+.nav .pill { display: none; }
+html.mo .nav .pill { display: block; position: absolute; top: -1px; left: 50%; width: 34px; height: 3px; margin-left: -17px; border-radius: 0 0 3px 3px; background: var(--accent); }
+html.mo[data-nav^=tab] .nav a.on svg { animation: tab-pop .5s var(--e-spring); }
+@keyframes tab-pop { from { transform: translateY(5px) scale(.8); } }
+
+#confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 45; pointer-events: none; }

@@ -192,6 +192,13 @@
     invoke-static {p0}, Lcom/iron/tracker/Alarm;->openPi(Landroid/content/Context;)Landroid/app/PendingIntent;
     move-result-object v2
     invoke-virtual {v1, v2}, Landroid/app/Notification$Builder;->setContentIntent(Landroid/app/PendingIntent;)Landroid/app/Notification$Builder;
+    # на часах своё приложение и своя вибрация: уведомление таймера туда не дублируем
+    const/16 v2, 0x64
+    if-ge p1, v2, :bridge
+    invoke-static {p0}, Lcom/iron/tracker/WatchLink;->on(Landroid/content/Context;)Z
+    move-result v2
+    invoke-virtual {v1, v2}, Landroid/app/Notification$Builder;->setLocalOnly(Z)Landroid/app/Notification$Builder;
+    :bridge
     invoke-virtual {v1}, Landroid/app/Notification$Builder;->build()Landroid/app/Notification;
     move-result-object v2
     invoke-static {p0}, Lcom/iron/tracker/Alarm;->nm(Landroid/content/Context;)Landroid/app/NotificationManager;
@@ -231,6 +238,9 @@
     invoke-static {p0}, Lcom/iron/tracker/Alarm;->openPi(Landroid/content/Context;)Landroid/app/PendingIntent;
     move-result-object v1
     invoke-virtual {v0, v1}, Landroid/app/Notification$Builder;->setContentIntent(Landroid/app/PendingIntent;)Landroid/app/Notification$Builder;
+    invoke-static {p0}, Lcom/iron/tracker/WatchLink;->on(Landroid/content/Context;)Z
+    move-result v2
+    invoke-virtual {v0, v2}, Landroid/app/Notification$Builder;->setLocalOnly(Z)Landroid/app/Notification$Builder;
     invoke-virtual {v0}, Landroid/app/Notification$Builder;->build()Landroid/app/Notification;
     move-result-object v1
     invoke-static {p0}, Lcom/iron/tracker/Alarm;->nm(Landroid/content/Context;)Landroid/app/NotificationManager;

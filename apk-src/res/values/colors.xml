@@ -2,4 +2,6 @@
 <resources>
     <color name="icon_bg">#ff0e0f11</color>
     <color name="app_bg">#ff121316</color>
+    <color name="accent">#ffe3b341</color>
+    <color name="float_bg">#ff1a1c20</color>
 </resources>

@@ -11,7 +11,7 @@ const S = {
   get(k, d) { try { const v = localStorage.getItem(P + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) {
     try { localStorage.setItem(P + k, JSON.stringify(v)); }
-    catch (e) { alert('Не удалось сохранить данные: закончилось место. Удали фото у пары упражнений.'); }
+    catch (e) { tell('Не удалось сохранить', 'Закончилось место. Удали фото у пары упражнений.'); }
   },
   del(k) { try { localStorage.removeItem(P + k); } catch {} },
 };
@@ -61,13 +61,13 @@ const DOW_FULL = ['понедельник', 'вторник', 'среда', 'ч�
 const DEF_SCHED_NAMES = ['Руки + грудь', 'Отдых', 'Ноги', 'Отдых', 'Плечи + спина', 'Анализ', 'Отдых'];
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
 const wdIdx = (d = new Date()) => (d.getDay() + 6) % 7;
-const DEF_SET = { rest: 90, sets: 3, step: 2.5, warmup: true, goal: 10, bar: 20, autoBackup: 'week', vibe: 'short', motiv: true, abs: true, autoUpd: true, feel: true, deloadTip: true, remind: false, remindTime: '17:00', lastAuto: null };
+const DEF_SET = { rest: 90, sets: 3, step: 2.5, warmup: true, goal: 10, bar: 20, autoBackup: 'week', vibe: 'short', motiv: true, abs: true, autoUpd: true, feel: true, haptic: true, deloadTip: true, remind: false, remindTime: '17:00', lastAuto: null, warmSets: true };
 const settings = () => ({ ...DEF_SET, ...S.get('settings', {}) });
 const setSettings = (patch) => S.set('settings', { ...S.get('settings', {}), ...patch });
 
 const TREADMILL = { t: 'Разминка 1 · беговая дорожка', min: 6, text: '5–7 минут в лёгком темпе. Нужно разогнать пульс, разогреть мышцы и связки перед нагрузкой.' };
 const BODY = { t: 'Разминка 2 · всё тело', min: 5, text: 'Суставная гимнастика и динамическая растяжка: шея, плечи, локти, кисти, корпус, поясница, тазобедренные, колени, голеностоп. 5 минут — и можно начинать.' };
-const SKIP_WARNING = 'Разминка обязательна.\n\nБез разминки риск травмы выше в разы — холодные мышцы и связки плохо переносят рабочие веса. И в полную силу без разогрева не поработаешь.\n\nТочно пропустить?';
+const SKIP_WARNING = 'Без разминки риск травмы выше в разы — холодные мышцы и связки плохо переносят рабочие веса. И в полную силу без разогрева не поработаешь.';
 const RECOVERY = ['Лёгкая прогулка 20–40 минут', 'Растяжка 10–15 минут', 'Мобилити для спины и плеч', 'Сон и отдых', 'Массаж / ролл / расслабление мышц', 'Тёплый душ', 'Пить больше воды'];
 const FINISH = {
   weak: ['Сегодня получилось не очень мощно. Это лучше, чем ничего, но в следующий раз попробуй дойти хотя бы до половины.',
@@ -108,6 +108,17 @@ function migrate() {
   if (!S.get('workouts', null)) S.set('workouts', (window.BUNDLE && BUNDLE.seed) || []);
   if (!S.get('body', null)) S.set('body', []);
   if (!S.get('skips', null)) S.set('skips', []);
+  // 1.20: названия, набранные КАПСОМ, — в обычный регистр (история переименовывается вместе с ними)
+  if (!S.get('capsFix', 0)) {
+    const L = S.get('lib', []), ren = {};
+    L.forEach((e) => { const n = e.name || ''; if (/[А-ЯЁA-Z]{4}/.test(n) && n === n.toUpperCase()) { const m = n.charAt(0) + n.slice(1).toLowerCase(); ren[n] = m; e.name = m; } });
+    if (Object.keys(ren).length) {
+      S.set('lib', L);
+      const ws = S.get('workouts', []); ws.forEach((w) => { (w.list || []).forEach((x) => { if (ren[x.name]) x.name = ren[x.name]; }); w.records = (w.records || []).map((r) => ren[r] || r); }); S.set('workouts', ws);
+      const a = S.get('active', null); if (a) { a.list.forEach((x) => { if (ren[x.name]) x.name = ren[x.name]; }); S.set('active', a); }
+    }
+    S.set('capsFix', 1);
+  }
   if (!S.get('since', null)) {
     const own = hist().filter((w) => !w.imported && w.status === 'completed').map((w) => isoDay(new Date(w.start))).sort();
     S.set('since', own[0] || isoDay());
@@ -291,13 +302,14 @@ function newWorkout(name, items, pid, opt) {
   const pe = planFor(isoDay());
   const pp = pe.kind === 'prog' ? (pe.t === 'swap' && pe.orig && pe.orig.kind === 'prog' ? pe.orig.p : pe.p) : null;
   const a = { id: 'w' + Date.now(), type: name, pid: pid || null, plan: pp ? { pid: pp.id, name: pp.name } : null, start: new Date().toISOString(), list: buildList(items), cur: null, warm: settings().warmup ? 0 : 2, feel: opt.feel || null, mode: deloadNow() ? 'deload' : opt.mode || null };
+  a.askExtra = lastExtras(a).xs.length > 0;
   saveActive(a);
   return a;
 }
 function startProgram(pid, opt) {
   if (active()) { go('#/w'); return; }
   const p = progById(pid); if (!p) return;
-  if (!progEx(p).length) { alert('В этой тренировке пока нет упражнений. Добавь их во вкладке «Упражнения».'); return; }
+  if (!progEx(p).length) { tell('Тренировка пустая', 'В ней пока нет упражнений. Добавь их во вкладке «Упражнения».'); return; }
   if (!opt && settings().feel) { feelModal(pid); return; }
   newWorkout(p.name, p.items, p.id, opt);
   go('#/w');
@@ -305,7 +317,7 @@ function startProgram(pid, opt) {
 function startLight() {
   if (active()) { go('#/w'); return; }
   const all = lib();
-  if (all.length < LIGHT_SIZE) { alert('В библиотеке слишком мало упражнений для лёгкой тренировки. Добавь хотя бы 4.'); return; }
+  if (all.length < LIGHT_SIZE) { tell('Мало упражнений', 'Для лёгкой тренировки нужно хотя бы 4 упражнения в библиотеке.'); return; }
   const picked = all.slice().sort(() => Math.random() - 0.5).slice(0, LIGHT_SIZE).map((e) => ({ id: e.id, ss: false }));
   newWorkout(LIGHT, picked);
   go('#/w');
@@ -354,9 +366,9 @@ function finishEarly(o, next) {
   saveActive(a);
   beginExercise(next, true);
 }
-function warmDone(skip) {
+async function warmDone(skip) {
+  if (skip && !(await ask('Пропустить разминку?', SKIP_WARNING, { ok: 'Всё равно пропустить', no: 'Сделаю разминку', bad: true }))) return;
   const a = active(); if (!a) return;
-  if (skip && !confirm(SKIP_WARNING)) return;
   a.warm = Math.min(2, a.warm + 1);
   saveActive(a);
   if (a.warm < 2) route(); else beginExercise(nextTodo(a));
@@ -380,8 +392,8 @@ function recordSet() {
     for (let s = 1; s <= grp.length; s++) { const k = grp[(pos + s) % grp.length]; if (a.list[k].st === 'todo' && a.list[k].sets.length < st.sets) { nextK = k; break; } }
     const wrapped = nextK == null || grp.indexOf(nextK) <= pos;
     if (nextK != null && nextK !== a.cur) { a.cur = nextK; setTimeout(() => toast(`Суперсет → ${a.list[nextK].name}`), 50); }
-    if (wrapped && nextK != null) startRest(st.rest);
-  } else if (x.sets.length < st.sets) startRest(st.rest);
+    if (wrapped && nextK != null) startRest(restOf(x.name));
+  } else if (x.sets.length < st.sets) startRest(restOf(x.name));
   saveActive(a);
   renderExercise();
 }
@@ -430,12 +442,16 @@ function compareMsg(name, sets) {
   if (cur === pm) return { kind: 'acc', text: `Вес такой же, как в прошлый раз (${fmtW(cur)} кг). Хорошая стабильность.` };
   return { kind: 'bad', text: `Сегодня вес ниже прошлого результата (${fmtW(cur)} против ${fmtW(pm)} кг). Это нормально, главное — техника и регулярность.` };
 }
-function finishExercise() {
+async function finishExercise(sure) {
   const a = active(); if (!a || a.cur == null) return;
   const grp = groupOf(a, a.cur);
   const need = settings().sets, short = grp.map((k) => a.list[k]).filter((x) => x.sets.length > 0 && x.sets.length < need);
-  if (short.length && !confirm(short.map((x) => `«${x.name}»: сделано ${x.sets.length} из ${need} подходов`).join('\n') + '\n\nЗакончить упражнение досрочно?')) return;
-  if (!grp.some((k) => a.list[k].sets.length)) { if (confirm('Ни одного подхода не записано. Пропустить упражнение?')) skipExercise(); return; }
+  const cur = a.list[a.cur].name, still = () => { const b = active(); return b && b.cur != null && b.list[b.cur].name === cur; }; // пока окно открыто, часы могли уйти дальше
+  if (!sure && short.length) {
+    if (await ask('Закончить досрочно?', short.map((x) => `«${x.name}»: сделано ${x.sets.length} из ${need} подходов`).join('\n'), { ok: 'Закончить упражнение', no: 'Доделаю подходы' }) && still()) finishExercise(true);
+    return;
+  }
+  if (!grp.some((k) => a.list[k].sets.length)) { if (await ask('Пропустить упражнение?', 'Ни одного подхода не записано.', { ok: 'Пропустить', no: 'Вернуться' }) && still()) skipExercise(); return; }
   const parts = [];
   let kind = 'acc';
   for (const k of grp) {
@@ -460,13 +476,15 @@ function skipExercise() {
   const n = nextTodo(a);
   if (n >= 0) beginExercise(n); else go('#/w');
 }
-function finishWorkout(mode) {
+async function finishWorkout(mode) {
   const a = active(); if (!a) return;
   if (!mode && settings().abs && !a.absOffered && a.type !== LIGHT && a.list.some((x) => x.st === 'done' || x.sets.length)
       && !a.list.some((x) => isAbsEx(x) && x.sets.length)) { stopRest(); go('#/w/abs'); return; }
-  const doneN = a.list.filter((x) => x.st === 'done' || (x.sets.length && a.cur != null && groupOf(a, a.cur).includes(a.list.indexOf(x)))).length, total = a.list.length;
+  const doneN = a.list.filter((x) => x.st === 'done' || (x.sets.length && a.cur != null && groupOf(a, a.cur).includes(a.list.indexOf(x)))).length, total = countedList(a).length;
   if (!doneN) {
-    if (!confirm('Ни одного упражнения не выполнено — тренировка не сохранится. Закончить?')) return;
+    if (!(await ask('Закончить без записи?', 'Ни одного упражнения не выполнено, поэтому тренировка не сохранится.', { ok: 'Закончить', no: 'Продолжить тренировку', bad: true }))) return;
+    const b = active(); if (!b || b.id !== a.id) return;
+    if (b.list.some((x) => x.sets.length)) { finishWorkout(); return; } // подход успел прийти с часов
     S.del('active'); stopRest(); go('#/'); return;
   }
   if (!mode) {
@@ -481,6 +499,7 @@ function finishWorkout(mode) {
     return;
   }
   if (a.cur != null) for (const k of groupOf(a, a.cur)) { const c = a.list[k]; if (c.sets.length) c.st = 'done'; }
+  a.list = countedList(a);
   const records = [];
   for (const x of a.list) if (x.st === 'done') { const pr = prOf(x.name); if (pr > 0 && maxOf(x.sets) > pr) records.push(x.name); }
   for (const x of a.list) if (x.st !== 'done' && x.st !== 'skip') x.st = 'skip';
@@ -489,11 +508,15 @@ function finishWorkout(mode) {
   S.del('active'); stopRest();
   scheduleReminders();
   autoBackup(true);
+  coachSync(true);
   go('#/done/' + w.id);
   if (settings().motiv) setTimeout(showMotiv, 900);
 }
-function cancelWorkout() {
-  if (!confirm('Отменить тренировку? Записанные подходы не сохранятся.')) return;
+async function cancelWorkout() {
+  const a = active(); if (!a) return;
+  const n = a.list.reduce((k, x) => k + x.sets.length, 0);
+  if (!(await ask('Отменить тренировку?', n ? `Записанные подходы (${n}) не сохранятся.` : 'Она не попадёт в историю.', { ok: 'Отменить тренировку', no: 'Продолжить тренировку', bad: true }))) return;
+  if ((active() || {}).id !== a.id) return;
   S.del('active'); stopRest(); go('#/');
 }
 
@@ -621,8 +644,7 @@ function timerDone(t) {
   // Системный будильник НЕ отменяем: если экран погашен или приложение свёрнуто, сигнал подаёт Android.
   // Если приложение на экране — Android сам пропустит уведомление, а сигнал дадим здесь.
   if (document.hidden || Date.now() - t.end > 4000) { _over = 0; tick(); return; }
-  vibrate();
-  beep(3);
+  if (!watchBuzzes()) { vibrate(); beep(3); }
   _over = Date.now() + 5000;
   const el = $('#rest');
   el.className = 'rest over' + (isWk() ? ' in-wk' : '');
@@ -636,6 +658,7 @@ function tick() {
   if (!t) {
     if (_over && Date.now() < _over) return;
     if (_over) _over = 0;
+    if (window.Motion && !el.classList.contains('hidden')) Motion.ghost(el, 'rest-out');
     el.className = 'rest hidden'; el.innerHTML = ''; return;
   }
   const left = (t.end - Date.now()) / 1000;
@@ -688,18 +711,22 @@ function renderNav() {
   const wk = h.startsWith('#/w') || h.startsWith('#/done');
   $('#nav').className = 'nav' + (wk ? ' hidden' : '');
   $('#app').classList.toggle('no-nav', wk);
-  const on = h.startsWith('#/progress') || h.startsWith('#/month') || h.startsWith('#/ex/') || h.startsWith('#/h/') || h.startsWith('#/body') || h.startsWith('#/motiv') ? 'prog'
+  const on = h.startsWith('#/progress') || h.startsWith('#/month') || h.startsWith('#/ex/') || h.startsWith('#/h/') || h.startsWith('#/body') || h.startsWith('#/motiv') || h.startsWith('#/goals') || h.startsWith('#/ach') ? 'prog'
     : h.startsWith('#/lib') || h.startsWith('#/prog/') || h.startsWith('#/db') ? 'lib' : h.startsWith('#/settings') ? 'set' : 'plan';
-  $('#nav').innerHTML = TABS.map(([k, t, href]) => `<a href="${href}" class="${k === on ? 'on' : ''}">${svg(IC[k])}<span>${t}</span></a>`).join('');
+  $('#nav').innerHTML = TABS.map(([k, t, href]) => `<a href="${href}" class="${k === on ? 'on' : ''}">${k === on ? '<i class="pill"></i>' : ''}${svg(IC[k])}<span>${t}</span></a>`).join('');
 }
 // перерисовка того же экрана (переключатели, запись подхода) — без прокрутки наверх и без анимации
 let _lastView = null;
+const _pos = {}; // где была прокрутка экрана, когда с него ушли
 const view = (html) => {
   closeModal();
   const h = location.hash || '#/', same = h === _lastView, y = window.scrollY;
+  if (!same && _lastView) _pos[_lastView] = y;
+  const snap = window.Motion ? Motion.before(same) : null; // motion.js: что было на экране до перерисовки
   $('#view').innerHTML = `<div class="screen${same ? ' still' : ''}">${html}</div>`;
   window.scrollTo(0, same ? y : 0);
   _lastView = h;
+  if (window.Motion) Motion.after(same, snap);
 };
 
 function route() {
@@ -724,7 +751,14 @@ function route() {
   if (h === '#/motiv') return renderMotivList();
   if (h === '#/settings') return renderSettings();
   if (h === '#/recover') return renderRecover();
+  if (h === '#/tpl') return renderTpl();
+  if (h === '#/gen') return renderGen();
+  if (h === '#/cycle') return renderCycle();
+  if (h === '#/cycle/new') return renderCycleNew();
+  if (h === '#/coach') return renderCoach();
   if (h === '#/analysis') return renderAnalysis();
+  if (h === '#/goals') return renderGoals();
+  if (h === '#/ach') return renderAch();
   if (h === '#/month' || h.startsWith('#/month?')) return renderMonth(h.split('?')[1] || '');
   return renderHome();
 }
@@ -779,7 +813,7 @@ function dayModal(iso) {
   const st = dayStatus(iso), e = planFor(iso), ws = doneOn(iso), sk = skips().find((x) => x.d === iso);
   const isToday = iso === isoDay(), future = iso > isoDay();
   let body = '';
-  if (ws.length) body += `<div class="lab">Выполнено</div><div class="list">${ws.map(workoutRow).join('')}</div>`;
+  if (ws.length) body += `<div class="lab">Выполнено</div><div class="list">${ws.map(workoutRow).join('')}</div>${extrasHtml(ws)}`;
   const sw = ws.find(isSwap);
   if (sw) body += `<div class="note acc-b" style="margin-top:12px">Замена: вместо «${esc(sw.plan.name)}» сделана «${esc(sw.type)}»</div>`;
   if (sk) body += `<div class="note bad-b" style="margin-top:12px"><div class="eyebrow" style="margin-bottom:4px;color:var(--bad)">Пропуск${sk.name ? ' · ' + esc(sk.name) : ''}</div><b>${esc(sk.reason)}</b>${sk.note ? '<br>' + esc(sk.note) : ''}</div>
@@ -839,11 +873,11 @@ function resetPlan(iso) { const mv = moves(); delete mv[iso]; S.set('moves', mv)
 const planLabel = (e) => e.t === 'swap' ? `«${e.p.name}» вместо «${e.orig.p.name}»` : e.t === 'add' ? `«${e.p.name}» (добавлена в день отдыха)` : e.t === 'move' ? (e.kind === 'prog' ? `«${e.p.name}» (перенесена)` : 'тренировка перенесена на другой день') : '';
 function calCell(iso, extra) {
   const d = dayDate(iso), st = dayStatus(iso), e = planFor(iso);
-  const w0 = st === 'done' ? doneOn(iso)[0] : null, swap = isSwap(w0);
+  const w0 = st === 'done' ? doneOn(iso)[0] : null, swap = isSwap(w0), plus = st === 'done' ? plusCount(doneOn(iso)) : 0;
   const rec = st === 'done' && doneOn(iso).every((w) => w.rec);
   const tag = rec ? (doneOn(iso).some((w) => w.recKind === 'back') ? '↺ возвр.' : '✓ восст.') : st === 'done' ? (swap ? '⇄ ' : '✓ ') + shortName(w0.type) : st === 'skip' ? 'пропуск' : st === 'missed' ? 'пропуск'
     : e.kind === 'prog' ? (e.t === 'swap' ? '⇄ ' : e.t === 'add' ? '+ ' : e.moved ? '↪ ' : '') + shortName(e.p.name) : e.moved ? 'перенос' : e.kind === 'analysis' ? 'Анализ' : '';
-  return `<div class="d ${e.kind === 'prog' ? 'train' : ''} s-${st} ${rec ? 's-rec' : swap || (st !== 'done' && e.t === 'swap') ? 's-swap' : ''} ${e.moved ? 's-moved' : ''} ${iso === isoDay() ? 'today' : ''}" onclick="dayModal('${iso}')">${extra || ''}<div class="dn">${d.getDate()}</div><div class="tag">${esc(tag)}</div></div>`;
+  return `<div class="d ${e.kind === 'prog' ? 'train' : ''} s-${st} ${rec ? 's-rec' : swap || (st !== 'done' && e.t === 'swap') ? 's-swap' : ''} ${e.moved ? 's-moved' : ''} ${iso === isoDay() ? 'today' : ''}" onclick="dayModal('${iso}')">${plus ? `<i class="plus">+${plus}</i>` : ''}${extra || ''}<div class="dn">${d.getDate()}</div><div class="tag">${esc(tag)}</div></div>`;
 }
 function renderCal(q) {
   const now = new Date();
@@ -865,7 +899,7 @@ function renderCal(q) {
   const pm = new Date(y, m - 2, 1), nm = new Date(y, m, 1);
   const mk = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
   const title = first.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="eyebrow">Календарь</div><div class="ttl">${title}</div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="eyebrow">Календарь</div><div class="ttl">${title}</div></div>
     <button class="ic-btn" onclick="go('#/cal?m=${mk(pm)}')">‹</button><button class="ic-btn" onclick="go('#/cal?m=${mk(nm)}')">›</button></div>
   <div class="pad" style="padding-top:4px">
     <div class="stat-row"><div class="stat"><div class="num" style="color:var(--good)">${done}</div><div class="lbl">Тренировок</div></div>
@@ -873,7 +907,7 @@ function renderCal(q) {
       <div class="stat"><div class="num acc">${planned ? Math.round((done / planned) * 100) : 0}%</div><div class="lbl">Дисциплина</div></div></div>
     <div class="gap14"></div>
     <div class="cal month">${DOW.map((d) => `<div class="hd">${d}</div>`).join('')}${cells.join('')}</div>
-    <div class="legend"><span><i style="border-color:var(--good)"></i>сделано</span><span><i style="border-color:var(--bad);background:rgba(224,96,90,.15)"></i>пропуск</span><span><i style="border-color:var(--bad);border-style:dashed"></i>не записано</span><span><i style="border-color:#7AA2F7"></i>⇄ замена</span><span><i style="border-color:#3aa6a0"></i>возвращение / восстановление</span><span style="color:var(--accent)">↪ перенос</span><span><i></i>план</span></div>
+    <div class="legend"><span><i style="border-color:var(--good)"></i>сделано</span><span><i style="border-color:var(--bad);background:rgba(224,96,90,.15)"></i>пропуск</span><span><i style="border-color:var(--bad);border-style:dashed"></i>не записано</span><span><i style="border-color:#7AA2F7"></i>⇄ замена</span><span><i style="border-color:#3aa6a0"></i>возвращение / восстановление</span><span style="color:var(--accent)">↪ перенос</span><span style="color:var(--accent)">+1 доп. упражнение</span><span><i></i>план</span></div>
     ${skipped || missed ? `<div class="lab">Причины пропусков</div><div class="note">${Object.entries(reasons).map(([r, n]) => `${esc(r)} — <b>${n}</b>`).join('<br>')}${missed ? `${skipped ? '<br>' : ''}Без отметки — <b>${missed}</b> <span class="faint">(нажми на день, чтобы указать причину)</span>` : ''}</div>` : ''}
     <div class="faint" style="font-size:12px;margin-top:12px">Нажми на день, чтобы посмотреть тренировку, отметить пропуск или отменить его.</div>
     <div class="gap24"></div></div>`);
@@ -921,9 +955,9 @@ function renderHome() {
       <span class="tag" ${today.t === 'swap' ? 'style="background:#7AA2F7;color:#0b1020"' : ''}>Сегодня · ${DOW_FULL[i]}${today.t === 'swap' ? ' · замена' : today.t === 'add' ? ' · добавлена' : today.moved ? ' · перенесена' : ''}${todayDone ? ' · ✓ сделано' : ''}</span><h1>${esc(today.p.name)}</h1>
       ${today.t === 'swap' ? `<div class="s" style="margin-bottom:4px">Вместо «${esc(today.orig.p.name)}» · <a style="color:var(--accent)" onclick="resetPlan('${isoDay()}')">вернуть</a></div>` : ''}
       <div class="s">${ex.length} упражнений · ≈${Math.max(30, ex.length * 8 + 12)} мин</div>
-      <div class="names">${ex.map((e, k) => `${k + 1}. ${esc(e.name)}${e.ss && k < ex.length - 1 ? ' <span class="acc">⛓</span>' : ''}`).join('<br>')}</div>
+      <div class="names${ex.length > 4 ? ' clip' : ''}">${ex.map((e, k) => `<div>${k + 1}. ${esc(e.name)}${e.ss && k < ex.length - 1 ? ' <span class="acc">⛓</span>' : ''}</div>`).join('')}${ex.length > 4 ? `<a class="more" onclick="this.parentNode.classList.remove('clip')">ещё ${ex.length - 3} ›</a>` : ''}</div>
       <button class="btn btn-primary" onclick="startProgram('${today.p.id}')">${todayDone ? 'Ещё раз' : 'Начать тренировку'}</button>
-      ${todayDone ? '' : `<div class="gap8"></div><div class="btn-row" style="grid-template-columns:1fr 1fr 1fr"><button class="btn btn-ghost btn-sm" onclick="replaceModal()">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="moveModal('${isoDay()}')">↪ Перенести</button><button class="btn btn-ghost btn-sm" onclick="skipModal()">Пропустить</button></div>`}</div></div>`;
+      ${todayDone ? '' : `<div class="gap8"></div><div class="btn-row btn-row3"><button class="btn btn-ghost btn-sm" onclick="replaceModal()">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="moveModal('${isoDay()}')">↪ Перенести</button><button class="btn btn-ghost btn-sm" onclick="skipModal()">Пропустить</button></div>`}</div></div>`;
   } else if (today.kind === 'analysis') {
     hero = `<div class="hero"><div class="shade" style="padding-top:28px">
       <span class="tag">Сегодня · ${DOW_FULL[i]}</span><h1>День анализа</h1>
@@ -934,7 +968,7 @@ function renderHome() {
     hero = `<div class="hero"><div class="shade" style="padding-top:28px">
       <span class="tag">Сегодня · ${DOW_FULL[i]}</span><h1>День отдыха</h1>
       <div class="s">Тренировка не запланирована. Что выберешь?</div><div class="gap14"></div>
-      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="startLight()">Лёгкая (4 упр.)</button>
+      <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button><button class="btn btn-dark btn-sm" onclick="startLight()">Лёгкая (4 упр.)</button></div><div class="gap8"></div><div class="btn-row">
       <button class="btn btn-dark btn-sm" onclick="go('#/recover')">Восстановиться</button></div>
       <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="askManual()">Выбрать тренировку вручную</button></div></div>`;
   }
@@ -955,7 +989,7 @@ function renderHome() {
       <div class="stat"><div class="num" style="${weekSkips ? 'color:var(--bad)' : ''}">${weekSkips}</div><div class="lbl">Пропусков · нед</div></div>
       <div class="stat"><div class="num acc">${recs}</div><div class="lbl">Рекорды · 30 дн</div></div>
     </div>
-    ${deloadCard()}${monthBanner()}
+    ${coachCard()}${cycleCard()}${deloadCard()}${monthBanner()}${homeGoalHtml()}
     <div class="section-h"><div class="eyebrow">Неделя · нажми на день</div><a class="eyebrow acc" style="text-decoration:none" href="#/cal">Календарь месяца ›</a></div>
     <div class="cal">${cal}</div>
     <div class="section-h"><div class="eyebrow">Все тренировки</div><a class="eyebrow" style="text-decoration:none" href="#/lib">Изменить</a></div>
@@ -966,27 +1000,28 @@ function renderHome() {
     <div class="gap24"></div>
   </div>`);
 }
-function startManual(pid) {
+async function startManual(pid) {
   if (active()) { go('#/w'); return; }
   const p = progById(pid); if (!p) return;
-  if (!settings().feel && !confirm(`Начать тренировку «${p.name}»?`)) return;
+  if (!settings().feel && !(await ask('Начать тренировку?', p.name, { ok: 'Начать' }))) return;
   startProgram(pid);
 }
 function askManual() {
   modal(`<h2>Выбери тренировку</h2><div class="list">
     ${progs().map((p) => `<button class="btn btn-dark" onclick="closeModal();startProgram('${p.id}')">${esc(p.name)}</button>`).join('')}
     <button class="btn btn-dark" onclick="closeModal();startLight()">${LIGHT}</button>
+    <button class="btn btn-dark" onclick="closeModal();go('#/gen')">🎲 Собрать микс под себя</button>
     <button class="btn btn-ghost" onclick="closeModal()">Отмена</button></div>`);
 }
 function workoutRow(w) {
   const d = w.list.filter((x) => x.st === 'done').length;
   const dur = w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '';
   return `<button class="row" onclick="go('#/h/${w.id}')"><div class="mid"><div class="t">${esc(w.type)}</div>
-    <div class="s">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ возвращение' : 'восстановление'}</span> · ` : ''}${dFull(w.start)} · ${d}/${w.list.length} упр.${dur ? ' · ' + dur : ''}${w.imported ? ' · из бота' : ''}</div></div>
+    <div class="s">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ возвращение' : 'восстановление'}</span> · ` : ''}${dFull(w.start)} · ${d}/${w.list.length} упр.${extrasOf(w).length ? ` · <span class="acc">+${extrasOf(w).length} доп.</span>` : ''}${dur ? ' · ' + dur : ''}${w.imported ? ' · из бота' : ''}</div></div>
     <div class="r">${(w.records || []).length ? `<span class="chip2 acc">${w.records.length} PR</span>` : ''}</div></button>`;
 }
 function renderRecover() {
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="ttl">Восстановление</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="ttl">Восстановление</div></div></div>
   <div class="pad"><div class="note acc-b"><b>Сегодня можно восстановиться.</b> Без тяжёлой нагрузки — это тоже часть прогресса.</div>
   <div class="lab">Варианты</div><div class="list">${RECOVERY.map((r, k) => `<div class="row"><div class="mark">${k + 1}</div><div class="mid"><div class="t">${r}</div></div></div>`).join('')}</div>
   <div class="gap14"></div><button class="btn btn-ghost" onclick="startLight()">Всё же лёгкая тренировка</button><div class="gap24"></div></div>`);
@@ -1000,7 +1035,7 @@ function renderAnalysis() {
   const body = S.get('body', []).filter((b) => b.w);
   const bNow = body.length ? body[body.length - 1] : null;
   const bWeek = body.filter((b) => new Date(b.d) < days[0]).pop();
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/')">←</button><div class="mid"><div class="ttl">Анализ недели</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/')">←</button><div class="mid"><div class="ttl">Анализ недели</div></div></div>
   <div class="pad">
     <div class="stat-row"><div class="stat"><div class="num">${ws.length}</div><div class="lbl">Тренировок</div></div>
     <div class="stat"><div class="num">${sets}</div><div class="lbl">Подходов</div></div>
@@ -1030,12 +1065,12 @@ function renderOverview() {
     const cls = x.st === 'done' ? 'done' : x.st === 'skip' ? 'skip' : k === a.cur ? 'cur' : '';
     const mk = x.st === 'done' ? IC_CHECK : x.st === 'skip' ? '↷' : k === a.cur ? IC_PLAY : k + 1;
     const best = x.sets.length ? bestSet(x.sets) : null;
-    const ssTag = x.sg != null ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">СС</span>' : x.abs ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">ПРЕСС</span>' : '';
+    const ssTag = x.sg != null ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">СС</span>' : x.abs ? '<span class="chip2 acc" style="padding:2px 6px;font-size:10px;margin-left:6px">ПРЕСС</span>' : x.extra ? EXTRA_TAG : '';
     const canSwap = x.st === 'todo' && !x.sets.length;
     return `<div class="row ${cls}" style="cursor:pointer" onclick="beginExercise(${k})"><div class="mark ${cls}">${mk}</div><div class="th" style="${bg(photoOf(x.name))}"></div>
       <div class="mid"><div class="t">${esc(x.name)}${ssTag}</div><div class="s">${esc(x.muscle)}${x.sets.length ? ' · ' + x.sets.length + ' подх.' : ''}${x.from ? ' · вместо «' + esc(x.from) + '»' : ''}</div></div>
       ${best ? `<div class="r"><div class="big">${fmtW(+best.w)}</div><div class="s faint" style="font-size:10px">кг × ${best.r}</div></div>` : ''}
-      ${canSwap ? `<button class="mini" title="Заменить" onclick="event.stopPropagation();swapExModal(${k})">⇄</button>` : ''}</div>`;
+      ${canSwap ? `<button class="mini" title="Заменить" onclick="event.stopPropagation();swapExModal(${k})">⇄</button>` : ''}${x.extra && !x.sets.length ? `<button class="mini" title="Убрать" onclick="event.stopPropagation();removeExtra(${k})">×</button>` : ''}</div>`;
   }).join('');
   const msg = a.msg ? `<div class="note ${a.msg.kind}-b"><div class="eyebrow" style="margin-bottom:6px">${esc(a.msg.name)}</div>${a.msg.text}</div><div class="gap14"></div>` : '';
   const warm = a.warm < 2 ? `<button class="row cur" onclick="go('#/w/warm')"><div class="mark cur">!</div><div class="mid"><div class="t">Разминка</div><div class="s">${a.warm === 0 ? 'Дорожка + всё тело' : 'Осталось: всё тело'}</div></div></button>` : '';
@@ -1048,10 +1083,12 @@ function renderOverview() {
   else main = `<div class="note good-b center">Все упражнения выполнены. Можно завершать тренировку.</div><div class="gap8"></div><button class="btn btn-primary" onclick="finishWorkout()">Закончить тренировку</button>`;
   view(`${wkTop(a.type, '#/', `Выполнено ${d} из ${a.list.length}`)}
   <div class="pad" style="padding-top:8px">${msg}<div class="list">${warm}${rows}</div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="addExModal()">＋ Добавить упражнение</button>
     <div class="gap14"></div>${main}
     <div class="gap24"></div>
     <div class="btn-row"><button class="btn btn-dark btn-sm" onclick="finishWorkout()">Закончить</button><button class="btn btn-danger btn-sm" onclick="cancelWorkout()">Отменить</button></div>
     <div style="height:110px"></div></div>`);
+  if (a.askExtra) askExtras();
 }
 function renderWarm() {
   const a = active(); if (!a) return go('#/');
@@ -1064,12 +1101,9 @@ function renderWarm() {
   <div class="gap8"></div><button class="btn btn-primary" onclick="stopRest();warmDone(false)">Размялся, готов</button>
   <div class="gap24"></div><button class="btn btn-ghost btn-sm" onclick="warmDone(true)">Пропустить</button><div style="height:110px"></div></div>`);
 }
-function renderExercise() {
-  const a = active(); if (!a) return go('#/');
-  if (a.cur == null) return go('#/w');
-  const x = a.list[a.cur], info = exInfo(x.name) || { name: x.name }, st = settings();
-  const prev = prevResult(x.name), pr = prOf(x.name), sug = suggestion(x.name);
-  const k = x.sets.length;
+// какие вес и повторы подставить в следующий подход (этим же пользуются часы, см. watch.js)
+function prefillOf(a, x) {
+  const st = settings(), k = x.sets.length, prev = prevResult(x.name), sug = suggestion(x.name);
   const lastHere = x.sets[k - 1];
   const prevK = prev ? (prev.sets[k] || prev.sets[prev.sets.length - 1]) : null;
   let pw = lastHere ? lastHere.w : prevK ? prevK.w : '';
@@ -1079,8 +1113,18 @@ function renderExercise() {
   if (lastHere && lastHere.e === 1 && +lastHere.r >= goalOf(x.name) && !a.mode) { pw = r2(+lastHere.w + st.step); liveTip = `Прошлый подход был лёгким — поставил <b>${fmtW(pw)} кг</b>.`; }
   else if (lastHere && lastHere.e === 3 && +lastHere.r <= goalOf(x.name) - 3) liveTip = `Подход на пределе и далеко от цели — можно сбросить до <b>${fmtW(roundStep(+lastHere.w - st.step))} кг</b>, чтобы добрать повторы.`;
   if (x.abs && pw === '') pw = 0;
-  let pr_r = prevK ? prevK.r : lastHere ? lastHere.r : '';
-  if (x.abs && pr_r === '' && x.target) pr_r = parseInt(x.target.split('×')[1], 10) || '';
+  let r = prevK ? prevK.r : lastHere ? lastHere.r : '';
+  if (x.abs && r === '' && x.target) r = parseInt(x.target.split('×')[1], 10) || '';
+  return { w: pw, r, liveTip };
+}
+function renderExercise() {
+  const a = active(); if (!a) return go('#/');
+  if (a.cur == null) return go('#/w');
+  const x = a.list[a.cur], info = exInfo(x.name) || { name: x.name }, st = settings();
+  const prev = prevResult(x.name), pr = prOf(x.name), sug = suggestion(x.name);
+  const k = x.sets.length;
+  const lastHere = x.sets[k - 1];
+  const { w: pw, r: pr_r, liveTip } = prefillOf(a, x);
   const grp = groupOf(a, a.cur);
   const ssHtml = grp.length > 1 ? `<div class="note acc-b"><div class="eyebrow" style="margin-bottom:6px">Суперсет · отдых после круга</div>${grp.map((j) => `<span class="chip2 ${j === a.cur ? 'acc' : ''}" onclick="beginExercise(${j})">${esc(a.list[j].name)} · ${a.list[j].sets.length}/${st.sets}</span>`).join(' ')}</div><div class="gap8"></div>` : '';
   const noteHtml = info.note ? `<div class="note acc-b" onclick="editNote()"><div class="eyebrow" style="margin-bottom:4px">Заметка</div>${esc(info.note).replace(/\n/g, '<br>')}</div><div class="gap8"></div>` : '';
@@ -1088,39 +1132,47 @@ function renderExercise() {
     ? `<div class="note"><div class="eyebrow">Прошлый раз · ${dFull(prev.date)}</div>
         <div class="chips">${prev.sets.map((s) => `<span class="chip2">${setStr(s)}</span>`).join('')}</div>
         <div style="margin-top:10px">Макс <b>${fmtW(maxOf(prev.sets))} кг</b> · Рекорд <b class="acc">${fmtW(pr)} кг</b> · 1ПМ ≈ <b>${fmtW(Math.round(e1Of(prev.sets) * 2) / 2)} кг</b></div></div>`
-    : `<div class="note acc-b">По этому упражнению пока нет прошлых данных. Сегодня будет первая запись.</div>`;
+    : `<div class="note acc-b">Первый раз с этим упражнением. Начни с лёгкого веса и подбери такой, чтобы сделать ${goalOf(x.name)} повторов и осталось сил ещё на 2.</div>`;
   const sugHtml = sug ? `<div class="note ${sug.up ? 'good-b' : 'acc-b'}" style="margin-top:8px"><div class="eyebrow" style="margin-bottom:6px">${sug.up ? 'Пора прибавить' : 'Цель на сегодня'}</div>${sug.text}
       ${sug.up ? `<div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="$('#inW').value='${sug.w}'">Поставить ${fmtW(sug.w)} кг</button>` : ''}</div>` : '';
   let runMax = Math.max(pr, 0);
   const setsHtml = x.sets.map((s, j) => {
     const isPr = pr > 0 && +s.w > runMax; if (+s.w > runMax) runMax = +s.w;
-    return `<div class="set"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${s.e ? `<span class="rpe e${s.e}">${FEEL_E[s.e]}</span>` : ''}${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
+    return `<div class="set" data-j="${j}"><span class="n">№ ${j + 1}</span><span class="v" onclick="editSet(${j})">${fmtW(+s.w)} <span class="faint" style="font-size:14px">кг ×</span> ${s.r}</span>${s.e ? `<span class="rpe e${s.e}">${FEEL_E[s.e]}</span>` : ''}${isPr ? '<span class="pr">Рекорд</span>' : ''}<button class="x" onclick="delSet(${j})">×</button></div>`;
   }).join('') + (lastHere ? `<div class="rate"><span>Как подход №${k}?</span>${[1, 2, 3].map((e) => `<button class="e${e} ${lastHere.e === e ? 'on' : ''}" onclick="rateSet(${k - 1},${e})">${FEEL_E[e]}</button>`).join('')}</div>` : '');
   const modeHtml = a.mode ? `<div class="note" style="border-left:3px solid #7AA2F7;margin-top:8px">${a.mode === 'deload' ? 'Разгрузочная неделя' : 'Облегчённый день'}: вес поставлен на ~85%. Не до отказа — оставляй 3–4 повтора в запасе.</div>` : '';
   const full = k >= st.sets;
   const photo = info.photo;
   view(`${wkTop(x.name, '#/w', `Упражнение ${a.cur + 1} / ${a.list.length}`)}
-  <div class="ex-hero ${photo ? '' : 'nophoto'}" style="${bg(photo)}">${info.photo2 ? `<div class="f2" style="${bg(info.photo2)}"></div>` : ''}<span class="chip">${esc(x.muscle || info.muscle || '')}</span></div>
+  <div class="ex-hero ${photo ? '' : 'nophoto'}" style="${bg(photo)}" onclick="techCur()">${info.photo2 ? `<div class="f2" style="${bg(info.photo2)}"></div>` : ''}<span class="chip">${esc(x.muscle || info.muscle || '')}</span><span class="play-b">▶ Техника</span></div>
+  ${a.list.length > 1 ? `<div class="ex-dots">${a.list.map((y, j) => `<i class="${j === a.cur ? 'on' : y.st === 'done' ? 'dn' : ''}"></i>`).join('')}</div>` : ''}
   <div class="pad">
+    ${!S.get('swipeHint', 0) && a.list.length > 1 ? '<div class="faint center" style="font-size:12px;margin:-6px 0 10px">← Свайпни, чтобы перейти к соседнему упражнению →</div>' : ''}
     ${ssHtml}${noteHtml}${prevHtml}${a.mode ? modeHtml : sugHtml + plateauHtml(x.name)}${liveTip ? `<div class="note acc-b" style="margin-top:8px">${liveTip}</div>` : ''}
     ${x.target ? `<div class="note acc-b" style="margin-top:8px">Пресс · цель <b>${esc(x.target)}</b>${/сек/.test(x.target) ? '<br><span class="faint">В поле «Повторы» записывай секунды удержания, вес — 0.</span>' : ''}</div>` : ''}
-    <div class="lab">Подходы · ${k} / ${st.sets} · цель ${x.target ? esc(x.target) : goalOf(x.name) + ' повт.'}</div>
+    <div class="lab lab-row"><span>Подходы · ${k} / ${st.sets} · цель ${x.target ? esc(x.target) : goalOf(x.name) + ' повт.'}</span><a onclick="restModal()">отдых ${restLbl(restOf(x.name))} ✎</a></div>
+    ${!k && !x.abs ? warmHintHtml(x.name, pw) : ''}
     <div class="sets">${setsHtml || '<div class="faint" style="font-size:13px">Ещё ни одного подхода</div>'}</div>
     <div class="inputs">
       <div class="stepper"><div class="l">Вес, кг</div><div class="ctl"><button onclick="bump('inW',-${st.step})">−</button><input id="inW" type="text" inputmode="decimal" autocomplete="off" value="${pw === '' ? '' : +pw}" placeholder="0"><button onclick="bump('inW',${st.step})">+</button></div></div>
       <div class="stepper"><div class="l">Повторы</div><div class="ctl"><button onclick="bump('inR',-1)">−</button><input id="inR" type="text" inputmode="numeric" autocomplete="off" value="${pr_r}" placeholder="0"><button onclick="bump('inR',1)">+</button></div></div>
     </div>
     <div class="gap8"></div>
-    <button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход (сверх плана)' : `Записать подход ${k + 1} / ${st.sets}`}</button>
+    ${lastHere ? `<div class="btn-row" style="grid-template-columns:2fr 1fr"><button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход' : `Записать ${k + 1} / ${st.sets}`}</button><button class="btn btn-dark" onclick="repeatSet()">↻ ${fmtW(+lastHere.w)}×${lastHere.r}</button></div>`
+      : `<button class="btn ${full ? 'btn-dark' : 'btn-primary'}" onclick="recordSet()">${full ? 'Ещё подход (сверх плана)' : `Записать подход ${k + 1} / ${st.sets}`}</button>`}
     <div class="gap8"></div>
-    <div class="btn-row" style="grid-template-columns:1fr 1fr 1fr"><button class="btn btn-ghost btn-sm" onclick="startRest(${st.rest})">⏱ ${st.rest} с</button><button class="btn btn-ghost btn-sm" onclick="platesModal()">Блины</button><button class="btn btn-ghost btn-sm" onclick="editNote()">Заметка</button></div>
+    <div class="btn-row btn-row3"><button class="btn btn-ghost btn-sm" onclick="startRest(${restOf(x.name)})">⏱ ${restLbl(restOf(x.name))}</button><button class="btn btn-ghost btn-sm" onclick="platesModal()">Блины</button><button class="btn btn-ghost btn-sm" onclick="editNote()">Заметка</button></div>
     <div class="gap8"></div><div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="swapExModal(${a.cur})">⇄ Заменить</button><button class="btn btn-ghost btn-sm" onclick="go('#/ex/${encodeURIComponent(x.name)}')">История и графики</button></div>
-    <details class="tech"><summary>Техника выполнения</summary><div class="b">${esc(info.desc || 'Описание не добавлено.')}<div class="gap14"></div>
-      <button class="btn btn-dark btn-sm" onclick="openUrl('${esc(ytUrl(info)).replace(/'/g, '%27')}')">▶ Видео техники на YouTube</button></div></details>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="addExModal()">＋ Добавить упражнение в тренировку</button>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="techCur()">▶ Техника: анимация, мышцы, видео</button>
   </div>
   <div class="wk-foot raised"><div class="btn-row" style="grid-template-columns:2fr 1fr">
     <button class="btn ${full ? 'btn-primary' : 'btn-dark'}" onclick="finishExercise()">${grp.length > 1 ? 'Закончить суперсет' : 'Закончить упражнение'}</button>
     <button class="btn btn-ghost" onclick="skipExercise()">Пропустить</button></div></div>`);
+}
+function repeatSet() {
+  const a = active(); if (!a || a.cur == null) return; const x = a.list[a.cur], l = x.sets[x.sets.length - 1]; if (!l) return;
+  $('#inW').value = +l.w; $('#inR').value = l.r; recordSet();
 }
 function bump(id, d) {
   const el = $('#' + id); const v = num(el.value);
@@ -1154,13 +1206,14 @@ function swapExModal(k) {
     <div class="faint" style="font-size:13px">${esc(x.name)}${x.sets.length ? ' · записанные подходы останутся у него' : ''}</div>
     <div class="field"><input id="swQ" type="search" placeholder="Поиск: жим, тяга, гантели…" oninput="swapList()"></div>
     <div id="swList" style="margin-top:10px"></div>
-    ${a.pid ? `<label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:var(--ink-soft)"><input id="swPerm" type="checkbox" style="width:20px;height:20px;accent-color:var(--accent)">Заменить и в тренировке «${esc(a.type)}» навсегда</label>` : ''}
+    ${a.pid && !x.extra ? `<label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:var(--ink-soft)"><input id="swPerm" type="checkbox" style="width:20px;height:20px;accent-color:var(--accent)">Заменить и в тренировке «${esc(a.type)}» навсегда</label>` : ''}
     <div class="gap14"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Отмена</button>`);
   swapList();
 }
 function swapList() {
   const a = active(), el = $('#swList'); if (!a || !el) return;
-  const x = a.list[_swapK], q = norm(($('#swQ') || {}).value || '').trim();
+  const add = _swapK === -1; // добавление: похожие — на мышцы всей тренировки
+  const x = add ? { name: '', muscle: a.list.filter((y) => !y.abs).map((y) => y.muscle || (exInfo(y.name) || {}).muscle || '').join(',') } : a.list[_swapK], q = norm(($('#swQ') || {}).value || '').trim();
   const inWk = new Set(a.list.map((y) => y.name));
   const target = musSet(x.muscle || (exInfo(x.name) || {}).muscle);
   const score = (e) => [...musSet(e.muscle)].filter((m) => target.has(m)).length;
@@ -1171,10 +1224,14 @@ function swapList() {
     : DB().filter((e) => !libSrc.has(e.id) && e.cat === 'strength' && [...musSet(musRu(e.m))].some((m) => target.has(m)))
         .map((e) => [e, (DB_POP.has(e.n) ? 6 : 0) + (['barbell', 'dumbbell', 'cable', 'machine'].includes(e.eq) ? 2 : 0) + (e.mech === 'compound' ? 1 : 0) + (e.lv !== 'expert' ? 1 : 0) - (e.s.length > 3 ? 1 : 0)])
         .sort((p, r) => r[1] - p[1]).map((x) => x[0]).slice(0, 10);
-  const row = (img, t, sub, on) => `<button class="row" onclick="${on}"><div class="th" style="background-color:#fff;${bg(img)}"></div><div class="mid"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><div class="r acc">⇄</div></button>`;
-  el.innerHTML = `${mine.length || q ? `<div class="lab" style="margin-top:4px">${q ? 'Мои упражнения' : 'Похожие из моих'}</div><div class="list">${mine.map((e) => row(e.photo, e.name, e.muscle, `doSwapEx('${e.id}')`)).join('') || '<div class="faint" style="font-size:13px">Не найдено среди моих</div>'}</div>` : ''}
-    ${q || fromDb.length ? `<div class="lab">${q ? 'Из базы (' + fromDb.length + ')' : 'Похожие из базы'}</div><div class="list">${fromDb.map((e) => row(dbImg(e.k), e.ru, musRu(e.m) + ' · ' + (EQ_RU[e.eq] || e.eq), `doSwapDb(${e.k})`)).join('') || '<div class="faint" style="font-size:13px">В базе не найдено</div>'}</div>`
-      : ''}<div class="faint" style="font-size:12px;margin-top:10px">${q ? '' : 'Начни вводить название, чтобы искать по всей базе (876).'}</div>`;
+  const row = (img, t, sub, on) => `<button class="row" onclick="${on}"><div class="th" style="background-color:#fff;${bg(img)}"></div><div class="mid"><div class="t">${esc(t)}</div><div class="s">${esc(sub)}</div></div><div class="r acc"${add ? ' style="font-size:22px"' : ''}>${add ? '＋' : '⇄'}</div></button>`;
+  const fnMine = add ? 'doAddEx' : 'doSwapEx', fnDb = add ? 'doAddDb' : 'doSwapDb';
+  const before = add && !q ? addedBefore(a) : [], beforeIds = new Set(before.map((e) => e.id));
+  const mineRest = mine.filter((e) => !beforeIds.has(e.id));
+  const own = add && q && !lib().some((e) => norm(e.name) === q) ? `<div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="doAddOwn()">Создать своё: «${esc($('#swQ').value.trim())}»</button>` : '';
+  el.innerHTML = `${before.length ? `<div class="lab" style="margin-top:4px">Добавлял раньше</div><div class="list">${before.map((e) => row(e.photo, e.name, e.muscle, `doAddEx('${e.id}')`)).join('')}</div>` : ''}${mineRest.length || q ? `<div class="lab" style="margin-top:4px">${q ? 'Мои упражнения' : 'Похожие из моих'}</div><div class="list">${mineRest.map((e) => row(e.photo, e.name, e.muscle, `${fnMine}('${e.id}')`)).join('') || '<div class="faint" style="font-size:13px">Не найдено среди моих</div>'}</div>` : ''}
+    ${q || fromDb.length ? `<div class="lab">${q ? 'Из базы (' + fromDb.length + ')' : 'Похожие из базы'}</div><div class="list">${fromDb.map((e) => row(dbImg(e.k), e.ru, musRu(e.m) + ' · ' + (EQ_RU[e.eq] || e.eq), `${fnDb}(${e.k})`)).join('') || '<div class="faint" style="font-size:13px">В базе не найдено</div>'}</div>`
+      : ''}${own}<div class="faint" style="font-size:12px;margin-top:10px">${q ? '' : 'Начни вводить название, чтобы искать по всей базе (876).'}</div>`;
 }
 function doSwapDb(k) {
   const e = DB()[k]; if (!e) return;
@@ -1204,7 +1261,7 @@ function doSwapEx(newId, mode) {
   if (x.sets.length && mode === 'keep') {
     // подходы уже есть — старое упражнение засчитываем, новое ставим следующим
     x.st = 'done';
-    a.list.splice(k + 1, 0, { name: e.name, muscle: e.muscle || '', st: 'todo', sets: [], sg: null, from: oldName, orig: x.orig || oldName });
+    a.list.splice(k + 1, 0, { name: e.name, muscle: e.muscle || '', st: 'todo', sets: [], sg: null, from: oldName, orig: x.orig || oldName, extra: x.extra });
     idx = k + 1;
   } else {
     Object.assign(x, { name: e.name, muscle: e.muscle || '', st: 'todo', sets: [], from: x.from || oldName, orig: x.orig || oldName });
@@ -1265,8 +1322,9 @@ function renderDone(id) {
     <div class="gap24"></div>${w.rec ? `<div class="note" style="font-size:15px;border-left:3px solid #3aa6a0">${w.recKind === 'back' ? '<b>С возвращением!</b> Первая тренировка после перерыва — самая важная, и она сделана. Сегодняшние веса — точка старта: мышцы помнят нагрузку, и уже через пару недель ты вернёшься к прежним цифрам. Первые дни возможна крепатура — это нормально.' : 'Восстановление засчитано. Лёгкий день — тоже часть прогресса: тело получило движение и кровоток без лишней нагрузки.'}</div>` : `<div class="note ${tier === 'perfect' ? 'good' : tier === 'good' ? 'acc' : 'bad'}-b" style="font-size:15px">${pick(FINISH[tier])}</div>`}
     ${w.abs === 'done' ? `<div class="gap8"></div><div class="note good-b">Пресс сделан · серия: <b>${absStreak()}</b> подряд</div>` : w.abs === 'skip' ? `<div class="gap8"></div><div class="note bad-b">Пресс сегодня пропущен — в следующий раз не забудь</div>` : ''}
     ${w.records.length ? `<div class="lab">Новые рекорды</div><div class="note good-b">${w.records.map((n) => `<b>${esc(n)}</b> — ${fmtW(maxOf(w.list.find((x) => x.name === n).sets))} кг`).join('<br>')}</div>` : ''}
+    ${doneExtrasHtml(w)}${cycleDoneHtml(w)}
     <div class="lab">Лучшие результаты сегодня</div>
-    <div class="list">${done.map((x) => `<div class="row"><div class="th" style="${bg(photoOf(x.name))}"></div><div class="mid"><div class="t">${esc(x.name)}</div><div class="s">${x.sets.map(setStr).join(' · ')}</div></div><div class="r"><div class="big">${fmtW(+bestSet(x.sets).w)}</div><div class="s faint" style="font-size:10px">кг × ${bestSet(x.sets).r}</div></div></div>`).join('')}</div>
+    <div class="list">${done.map((x) => `<div class="row"><div class="th" style="${bg(photoOf(x.name))}"></div><div class="mid"><div class="t">${esc(x.name)}${x.extra ? EXTRA_TAG : ''}</div><div class="s">${x.sets.map(setStr).join(' · ')}</div></div><div class="r"><div class="big">${fmtW(+bestSet(x.sets).w)}</div><div class="s faint" style="font-size:10px">кг × ${bestSet(x.sets).r}</div></div></div>`).join('')}</div>
     <div class="gap14"></div><div class="note center">${pick(MOTIVATION)}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="go('#/')">Готово</button><div class="gap24"></div></div>`);
 }
@@ -1294,7 +1352,7 @@ function motCard(it) {
   const isNew = it.m && it.m === curMonth();
   return `<div class="mot"><div class="mot-k">${ic} ${kn}${isNew ? ` · <span class="acc">новое в ${MON_RU[+it.m.slice(5) - 1]}</span>` : ''}</div>
     <h2 style="margin:10px 0 10px;font-size:24px">${esc(it.t)}</h2><div class="mot-x">${esc(it.x)}</div></div>
-    <div class="gap14"></div><div class="btn-row" style="grid-template-columns:1fr 1fr 1fr">
+    <div class="gap14"></div><div class="btn-row btn-row3">
       <button class="btn btn-ghost btn-sm" onclick="favMotiv(${it.id})">${fav ? '♥ В избранном' : '♡ Сохранить'}</button>
       <button class="btn btn-dark btn-sm" onclick="showMotiv()">Ещё одну</button>
       <button class="btn btn-primary btn-sm" onclick="closeModal()">Спасибо</button></div>`;
@@ -1310,7 +1368,7 @@ function renderMotivList() {
   const st = motState(), all = motAll();
   const list = (_motTab === 'fav' ? all.filter((x) => st.fav.includes(x.id)) : all.filter((x) => st.seen.includes(x.id))).slice().reverse();
   const next = (window.MOTIV || []).filter((x) => x.m && x.m > curMonth()).map((x) => x.m).sort()[0];
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Мотивация</div><div class="ttl">Прочитано ${new Set(st.seen).size} из ${all.length}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Мотивация</div><div class="ttl">Прочитано ${new Set(st.seen).size} из ${all.length}</div></div></div>
   <div class="pad" style="padding-top:4px">
     ${next ? `<div class="faint" style="font-size:12px">Новый набор откроется 1 ${['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][+next.slice(5) - 1]}.</div><div class="gap8"></div>` : ''}
     <button class="btn btn-primary btn-sm" onclick="showMotiv()">Показать новую карточку</button>
@@ -1341,13 +1399,15 @@ function renderProgress() {
     <div class="gap8"></div>
     <button class="row" onclick="go('#/body')"><div class="mark">⚖</div><div class="mid"><div class="t">Вес тела и замеры</div><div class="s">${lb ? `${lb.w ? fmtW(lb.w) + ' кг · ' : ''}${dShort(lb.d)}` : 'Добавь первую запись'}</div></div><div class="r faint">›</div></button>
     <button class="row" onclick="go('#/motiv')"><div class="mark">🔥</div><div class="mid"><div class="t">Мотивация</div><div class="s">Прочитано ${new Set(motState().seen).size} из ${motAll().length} · избранное ${motState().fav.length}</div></div><div class="r faint">›</div></button>
+    <button class="row" onclick="go('#/goals')"><div class="mark">◎</div><div class="mid"><div class="t">Цели</div><div class="s">${goalsSummary()}</div></div><div class="r faint">›</div></button>
+    <button class="row" onclick="go('#/ach')"><div class="mark">🏅</div><div class="mid"><div class="t">Достижения и серии</div><div class="s">${achSummary()}</div></div><div class="r faint">›</div></button>
     <button class="row" onclick="go('#/month')"><div class="mark">★</div><div class="mid"><div class="t">Итог месяца</div><div class="s">Сила, тоннаж, рекорды, пропуски, самочувствие</div></div><div class="r faint">›</div></button>
     <button class="row" onclick="go('#/cal')"><div class="mark">▦</div><div class="mid"><div class="t">Календарь и пропуски</div><div class="s">Месяц: тренировки, пропуски с причинами, дисциплина</div></div><div class="r faint">›</div></button>
-    ${muscleHtml()}${plateauListHtml(recs.map((o) => o.n))}
+    ${weeklyHtml()}${muscleHtml()}${plateauListHtml(recs.map((o) => o.n))}
     <div class="lab">История весов по упражнениям</div>
     <div class="list">${recRows || '<div class="empty">Заверши первую тренировку — здесь появятся веса и рекорды</div>'}</div>
     <div class="lab">Все тренировки</div>
-    <div class="list">${ws.map(workoutRow).join('') || '<div class="empty">Пока пусто</div>'}</div>
+    <div class="list">${ws.slice(0, 10).map(workoutRow).join('') || '<div class="empty">Пока пусто</div>'}${ws.length > 10 ? `<div id="moreWs" style="display:none" class="list">${ws.slice(10).map(workoutRow).join('')}</div><button class="btn btn-ghost btn-sm" onclick="$('#moreWs').style.display='flex';this.remove()">Показать все (${ws.length})</button>` : ''}</div>
     <div class="gap24"></div></div>`);
 }
 // ---------- баланс по мышцам ----------
@@ -1440,7 +1500,7 @@ function renderMonth(q) {
   else if (down.length && feelAvg != null && feelAvg < 3) verdict = 'Сила просела, и самочувствие было слабым. Подтяни сон — и подумай о разгрузочной неделе.';
   else if (down.length) verdict = 'Есть просадки. Проверь сон и питание; если застой держится — разгрузочная неделя.';
   else verdict = 'Стабильный месяц. Для роста добавляй вес, как только выполняешь цель повторов.';
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">Итог месяца</div><div class="ttl">${MONTHS[m - 1]} ${y}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">Итог месяца</div><div class="ttl">${MONTHS[m - 1]} ${y}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="btn-row"><button class="btn btn-ghost btn-sm" onclick="go('#/month?${prevYm}')">‹ ${MONTHS[new Date(y, m - 2, 1).getMonth()]}</button>${isCur ? '<span></span>' : `<button class="btn btn-ghost btn-sm" onclick="go('#/month?${nextYm}')">${MONTHS[new Date(y, m, 1).getMonth()]} ›</button>`}</div>
     <div class="gap14"></div><div class="note acc-b" style="font-size:15px">${verdict}</div>
@@ -1503,10 +1563,10 @@ function renderExHistory(name) {
 }
 function renderWorkoutDetail(id) {
   const w = hist().find((x) => x.id === id); if (!w) return go('#/progress');
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="eyebrow">${dFull(w.start)}</div><div class="ttl">${esc(w.type)}</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="note">${w.rec ? `<span style="color:#7fd6cf">${w.recKind === 'back' ? '↺ Возвращение после перерыва' : 'Восстановительная тренировка'}</span><br>` : ''}Длительность <b>${w.end ? mmss((new Date(w.end) - new Date(w.start)) / 1000) : '—'}</b> · выполнено <b>${w.list.filter((x) => x.st === 'done').length} из ${w.list.length}</b>${w.imported ? ' · перенесено из Telegram-бота' : ''}${isSwap(w) ? `<br>Замена: по плану была «${esc(w.plan.name)}»` : ''}</div>
-    <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}</div>
+    <div class="faint" style="font-size:12px;margin:12px 2px 8px">Ошиблась цифра? Нажми ✎ справа от упражнения.</div><div class="list">${w.list.map((x, xi) => `<div class="hrow"><button class="row ${x.st === 'done' ? '' : 'skip'}" onclick="go('#/ex/${encodeURIComponent(x.name)}')"><div class="mark ${x.st === 'done' ? 'done' : 'skip'}">${x.st === 'done' ? IC_CHECK : '↷'}</div><div class="mid"><div class="t">${esc(x.name)}${x.extra ? EXTRA_TAG : ''}</div>
       <div class="s">${x.sets.length ? x.sets.map(setStr).join(' · ') : 'пропущено'}${x.from ? ' · вместо «' + esc(x.from) + '»' : ''}</div></div>${(w.records || []).includes(x.name) ? '<span class="chip2 acc">PR</span>' : ''}</button><button class="hedit" onclick="editHistEx('${w.id}',${xi})" aria-label="Исправить">✎</button></div>`).join('')}</div>
     <div class="gap24"></div>${w.rec ? `<button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}')">Снять отметку «${recName(w)}»</button>`
       : `<div class="btn-row"><button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}','back')">↺ Возвращение</button><button class="btn btn-dark btn-sm" onclick="toggleRec('${w.id}','light')">Восстановление</button></div>`}
@@ -1530,7 +1590,7 @@ function heRender() {
 }
 function heDel(i) { heSync(); _he.sets.splice(i, 1); heRender(); }
 function heAdd() { heSync(); const l = _he.sets[_he.sets.length - 1] || { w: 0, r: 0 }; _he.sets.push({ w: l.w, r: l.r }); heRender(); }
-function heSave() {
+async function heSave() {
   heSync();
   const sets = [];
   for (const z of _he.sets) {
@@ -1538,7 +1598,9 @@ function heSave() {
     if (!(w >= 0) || !(r >= 0) || isNaN(w) || isNaN(r)) { toast('Проверь цифры'); return; }
     if (r > 0) sets.push({ w, r });
   }
-  if (sets.some((z) => z.r > 60) && !confirm('В одном подходе больше 60 повторов. Точно так?')) return;
+  const he = _he;
+  if (sets.some((z) => z.r > 60) && !(await ask('Точно так?', 'В одном подходе больше 60 повторов.', { ok: 'Да, сохранить', no: 'Исправлю' }))) return;
+  if (_he !== he) return;
   const all = hist(), w = all.find((x) => x.id === _he.wid); if (!w || !w.list[_he.xi]) return;
   const x = w.list[_he.xi], old = x.sets;
   x.sets = sets.map((z, i) => ({ ...(old[i] || {}), w: z.w, r: z.r }));
@@ -1567,8 +1629,8 @@ function toggleRec(id, kind) {
   S.set('workouts', all);
   toast(w.rec ? 'Записано: ' + recName(w) : 'Отметка снята'); route();
 }
-function delWorkout(id) {
-  if (!confirm('Удалить эту тренировку из истории? Это нельзя отменить.')) return;
+async function delWorkout(id) {
+  if (!(await ask('Удалить тренировку?', 'Она пропадёт из истории. Это нельзя отменить.', { ok: 'Удалить', bad: true }))) return;
   S.set('workouts', hist().filter((w) => w.id !== id)); go('#/progress');
 }
 
@@ -1580,12 +1642,13 @@ function renderBody() {
   const wpts = body.filter((b) => b.w).map((b) => ({ x: dShort(b.d), y: +b.w }));
   const today = isoDay();
   const cur = body.find((b) => b.d === today) || {};
-  view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/progress')">←</button><div class="mid"><div class="ttl">Вес тела и замеры</div></div></div>
+  view(`<div class="wk-top"><button class="ic-btn" onclick="goBack('#/progress')">←</button><div class="mid"><div class="ttl">Вес тела и замеры</div></div></div>
   <div class="pad" style="padding-top:6px">
     <div class="field" style="margin-top:0"><label>Дата</label><input id="bD" type="date" value="${today}" onchange="fillBody(this.value)"></div>
     <div class="inputs" style="margin-top:4px">${BODY_F.map(([k, l, u]) => `<div class="field" style="margin-top:8px"><label>${l}, ${u}</label><input id="b_${k}" type="text" inputmode="decimal" value="${cur[k] ?? ''}" placeholder="${last[k] ? fmtW(last[k]) : ''}"></div>`).join('')}</div>
     <div class="gap14"></div><button class="btn btn-primary" onclick="saveBody()">Сохранить</button>
     ${wpts.length ? `<div class="lab">Вес тела, кг</div><div class="chart">${chartSvg(wpts, '#7AA2F7')}</div>` : ''}
+    ${bodyPhotosHtml()}
     <div class="lab">История</div>
     <div class="list">${body.slice().reverse().map((b) => `<div class="row"><div class="mid"><div class="t">${dFull(b.d)}</div><div class="s">${BODY_F.filter(([k]) => b[k]).map(([k, l, u]) => `${l} ${fmtW(b[k])} ${u}`).join(' · ')}</div></div><button class="mini" onclick="delBody('${b.d}')">×</button></div>`).join('') || '<div class="empty">Пока нет записей. Взвешивайся утром натощак — так цифры честнее.</div>'}</div>
     <div class="gap24"></div></div>`);
@@ -1603,7 +1666,7 @@ function saveBody() {
   const all = S.get('body', []).filter((x) => x.d !== d); all.push(rec); all.sort((a, b) => (a.d < b.d ? -1 : 1));
   S.set('body', all); toast('Сохранено'); renderBody();
 }
-function delBody(d) { if (!confirm('Удалить запись?')) return; S.set('body', S.get('body', []).filter((x) => x.d !== d)); renderBody(); }
+async function delBody(d) { if (!(await ask('Удалить запись?', dFull(d), { ok: 'Удалить', bad: true }))) return; S.set('body', S.get('body', []).filter((x) => x.d !== d)); renderBody(); }
 
 // ---------- УПРАЖНЕНИЯ И ТРЕНИРОВКИ ----------
 function renderLib() {
@@ -1614,7 +1677,9 @@ function renderLib() {
   <div class="pad" style="padding-top:4px">
     <div class="lab" style="margin-top:8px">Тренировки · ${ps.length}</div>
     <div class="list">${ps.map((p) => { const ex = progEx(p); const days = sc.map((v, k) => (v === p.id ? DOW[k] : '')).filter(Boolean); return `<button class="row" onclick="go('#/prog/${p.id}')"><div class="th" style="${bg(ex[0] && ex[0].photo)}"></div><div class="mid"><div class="t">${esc(p.name)}</div><div class="s">${ex.length} упр.${p.items.some((i) => i.ss) ? ' · суперсеты' : ''}${days.length ? ' · ' + days.join(', ') : ''}</div></div><div class="r faint">›</div></button>`; }).join('')}</div>
-    <div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="newProgram()">+ Новая тренировка</button>
+    <div class="gap8"></div><div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/tpl')">📋 Готовые программы</button><button class="btn btn-dark btn-sm" onclick="go('#/gen')">🎲 Собрать микс</button></div>
+    <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="newProgram()">+ Новая тренировка с нуля</button>
+    ${ps.length ? cycleLibRow() : ''}
     <div class="lab">Все упражнения · ${all.length}</div>
     <div class="btn-row"><button class="btn btn-primary btn-sm" onclick="go('#/db')">🔍 Из базы (${DB().length})</button><button class="btn btn-dark btn-sm" onclick="go('#/lib/new')">+ Своё</button></div><div class="gap8"></div>
     <div class="list">${all.map((e) => { const ip = inProgs(e.id); return `<button class="row" onclick="go('#/lib/${e.id}')"><div class="th" style="${bg(e.photo)}"></div>
@@ -1634,19 +1699,18 @@ function createProgram() {
 function renderProgEdit(id) {
   const p = progById(id); if (!p) return go('#/lib');
   const ex = progEx(p);
-  const rows = ex.map((e, k) => `
-    <div class="row"><div class="th" style="${bg(e.photo)}"></div><div class="mid" onclick="go('#/lib/${e.id}')"><div class="t">${k + 1}. ${esc(e.name)}</div><div class="s">${esc(e.muscle)}</div></div>
-      <button class="mini" ${k === 0 ? 'disabled style="opacity:.3"' : ''} onclick="progMove('${id}',${k},-1)">↑</button>
-      <button class="mini" ${k === ex.length - 1 ? 'disabled style="opacity:.3"' : ''} onclick="progMove('${id}',${k},1)">↓</button>
+  const rows = ex.map((e, k) => `<div class="pi">
+    <div class="row"><div class="drag-h">≡</div><div class="th" style="${bg(e.photo)}" onclick="techModal(null,'${e.id}')"></div><div class="mid" onclick="go('#/lib/${e.id}')"><div class="t">${k + 1}. ${esc(e.name)}</div><div class="s">${esc(e.muscle)}</div></div>
       <button class="mini" onclick="progRemove('${id}',${k})">×</button></div>
-    ${k < ex.length - 1 ? `<button class="ss-link ${e.ss ? 'on' : ''}" onclick="progSs('${id}',${k})">${e.ss ? '⛓ суперсет со следующим · разъединить' : '＋ суперсет со следующим'}</button>` : ''}`).join('');
+    ${k < ex.length - 1 ? `<button class="ss-link ${e.ss ? 'on' : ''}" onclick="progSs('${id}',${k})">${e.ss ? '⛓ суперсет со следующим · разъединить' : '＋ суперсет со следующим'}</button>` : ''}</div>`).join('');
   const days = sched().map((v, k) => (v === id ? DOW[k] : '')).filter(Boolean);
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/lib')">←</button><div class="mid"><div class="eyebrow">Тренировка</div><div class="ttl">${esc(p.name)}</div></div></div>
   <div class="pad" style="padding-top:4px">
     <div class="field" style="margin-top:0"><label>Название</label><input id="pName" value="${esc(p.name)}" onchange="progRename('${id}',this.value)"></div>
     <div class="faint" style="font-size:12px;margin-top:8px">${days.length ? 'В расписании: ' + days.join(', ') : 'Не стоит в расписании — назначь день в «Настройках»'}</div>
     <div class="lab">Упражнения · ${ex.length}</div>
-    <div class="list">${rows || '<div class="faint" style="font-size:13px">Пусто — добавь упражнения</div>'}</div>
+    ${ex.length > 1 ? '<div class="faint" style="font-size:11px;margin:-4px 0 8px">Зажми ≡ и тащи, чтобы поменять порядок. Нажми на фото — техника.</div>' : ''}
+    <div class="list prog-list" data-pid="${id}">${rows || '<div class="faint" style="font-size:13px">Пусто — добавь упражнения</div>'}</div>
     <div class="gap8"></div><button class="btn btn-dark btn-sm" onclick="progAddModal('${id}')">+ Добавить упражнение</button>
     <div class="gap14"></div><button class="btn btn-primary" onclick="startProgram('${id}')">Начать эту тренировку</button>
     <div class="gap24"></div><button class="btn btn-danger btn-sm" onclick="progDelete('${id}')">Удалить тренировку</button><div class="gap24"></div></div>`);
@@ -1673,9 +1737,9 @@ function progAddModal(id) {
     <button class="btn btn-ghost btn-sm" onclick="closeModal()">Готово</button></div>`);
 }
 function progAdd(id, exId) { progUpd(id, (p) => { p.items.push({ id: exId, ss: false }); }); renderProgEdit(id); progAddModal(id); toast('Добавлено'); }
-function progDelete(id) {
+async function progDelete(id) {
   const p = progById(id); if (!p) return;
-  if (!confirm(`Удалить тренировку «${p.name}»? Упражнения и история останутся.`)) return;
+  if (!(await ask('Удалить тренировку?', `«${p.name}» уберётся из расписания. Упражнения и история останутся.`, { ok: 'Удалить', bad: true }))) return;
   S.set('programs', progs().filter((x) => x.id !== id));
   S.set('schedule', sched().map((v) => (v === id ? 'rest' : v)));
   scheduleReminders(); go('#/lib');
@@ -1700,6 +1764,7 @@ function renderEdit(arg) {
     <div class="field"><label>Мышечная группа</label><input id="fMuscle" value="${esc(e.muscle)}" placeholder="Грудь, спина, бицепс…"></div>
     <div class="field"><label>В тренировках</label><div class="seg" id="fProgs">${ps.map((p) => `<button class="${member(p) ? 'on' : ''}" data-id="${p.id}" onclick="this.classList.toggle('on')">${esc(p.name)}</button>`).join('')}</div></div>
     <div class="field"><label>Цель повторов (для подсказки прибавки)</label><input id="fGoal" type="text" inputmode="numeric" value="${esc(e.goal || '')}" placeholder="По умолчанию ${settings().goal}"></div>
+    <div class="field"><label>Отдых между подходами</label>${restSegHtml(e.rest || '', 'fRest')}</div>
     <div class="field"><label>Заметка</label><textarea id="fNote" placeholder="Сиденье на 4, хват узкий…">${esc(e.note || '')}</textarea></div>
     <div class="field"><label>Техника</label><textarea id="fDesc" placeholder="Как правильно выполнять">${esc(e.desc)}</textarea></div>
     <div class="field"><label>Ссылка на видео (необязательно)</label><input id="fYt" value="${esc(e.yt)}" placeholder="Пусто — поиск на YouTube по названию"></div>
@@ -1719,7 +1784,7 @@ function pickPhoto() {
       _editPhoto = c.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);
       const p = $('#phPrev'); p.style.backgroundImage = `url('${_editPhoto}')`; p.textContent = ''; p.classList.add('has');
     };
-    img.onerror = () => alert('Не получилось открыть картинку');
+    img.onerror = () => tell('Не получилось открыть картинку');
     img.src = url;
   };
   inp.click();
@@ -1729,13 +1794,13 @@ function saveEx(id, forProg) {
   const name = $('#fName').value.trim().replace(/\s+/g, ' ');
   if (!name) { toast('Введи название'); return; }
   const all = lib();
-  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id)) { alert('Упражнение с таким названием уже есть'); return; }
+  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id)) { tell('Такое название уже есть', 'Назови упражнение по-другому.'); return; }
   let e = id ? all.find((x) => x.id === id) : null;
   const oldName = e ? e.name : null;
   if (!e) { e = { id: uid('x') }; all.push(e); }
   const goal = Math.round(num($('#fGoal').value));
   if ((e.photo || '') !== (_editPhoto || '')) e.photo2 = '';
-  Object.assign(e, { name, muscle: $('#fMuscle').value.trim(), desc: $('#fDesc').value.trim(), note: $('#fNote').value.trim(), yt: $('#fYt').value.trim(), photo: _editPhoto || '', goal: goal > 0 ? goal : '' });
+  Object.assign(e, { name, muscle: $('#fMuscle').value.trim(), desc: $('#fDesc').value.trim(), note: $('#fNote').value.trim(), yt: $('#fYt').value.trim(), photo: _editPhoto || '', goal: goal > 0 ? goal : '', rest: +(($('#fRest .on') || {}).dataset || {}).v || '' });
   S.set('lib', all);
   // членство в тренировках
   const want = new Set([...document.querySelectorAll('#fProgs button.on')].map((b) => b.dataset.id));
@@ -1756,9 +1821,9 @@ function saveEx(id, forProg) {
   toast('Сохранено');
   go(forProg ? '#/prog/' + forProg : '#/lib');
 }
-function deleteEx(id) {
+async function deleteEx(id) {
   const e = exById(id); if (!e) return;
-  if (!confirm(`Удалить «${e.name}»? Оно уберётся из всех тренировок, история подходов сохранится.`)) return;
+  if (!(await ask('Удалить упражнение?', `«${e.name}» уберётся из всех тренировок. История подходов сохранится.`, { ok: 'Удалить', bad: true }))) return;
   S.set('lib', lib().filter((x) => x.id !== id));
   const ps = progs(); ps.forEach((p) => { p.items = p.items.filter((i) => i.id !== id); if (p.items.length) p.items[p.items.length - 1].ss = false; }); S.set('programs', ps);
   go('#/lib');
@@ -1820,7 +1885,7 @@ function renderDbItem(arg) {
   const have = lib().find((x) => x.src === e.id);
   const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(e.ru + ' техника');
   view(`<div class="wk-top"><button class="ic-btn" onclick="go('#/db${p ? '?p=' + p : ''}')">←</button><div class="mid"><div class="eyebrow">${esc(CAT_RU[e.cat] || e.cat || '')}</div><div class="ttl">${esc(e.ru)}</div></div></div>
-  <div class="ex-hero" style="${bg(dbImg(e.k, 0))}">${e.im > 1 ? `<div class="f2" style="${bg(dbImg(e.k, 1))}"></div>` : ''}<span class="chip">${esc(musRu(e.m))}</span></div>
+  <div class="ex-hero" style="${bg(dbImg(e.k, 0))}" onclick="techModal(${e.k})"><span class="play-b">▶ Техника</span>${e.im > 1 ? `<div class="f2" style="${bg(dbImg(e.k, 1))}"></div>` : ''}<span class="chip">${esc(musRu(e.m))}</span></div>
   <div class="pad">
     <div class="faint" style="font-size:12px">${esc(e.n)}</div>
     <div class="chips" style="margin-top:10px">${e.m.map((m) => `<span class="chip2 acc">${esc(MUS_RU[m] || m)}</span>`).join('')}${e.s.map((m) => `<span class="chip2">${esc(MUS_RU[m] || m)}</span>`).join('')}</div>
@@ -1846,7 +1911,7 @@ function dbAdd(k, p) {
   const name = $('#daName').value.trim().replace(/\s+/g, ' ');
   if (!name) { toast('Введи название'); return; }
   const all = lib();
-  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase())) { alert('Упражнение с таким названием уже есть — измени название'); return; }
+  if (all.some((x) => x.name.toLowerCase() === name.toLowerCase())) { tell('Такое название уже есть', 'Назови упражнение по-другому.'); return; }
   const ex = { id: uid('x'), name, muscle: musRu(e.m), desc: e.i.join('\n'), yt: '', photo: dbImg(e.k, 0), photo2: e.im > 1 ? dbImg(e.k, 1) : '', src: e.id, note: '', goal: '' };
   all.push(ex); S.set('lib', all);
   const want = new Set([...document.querySelectorAll('#daProgs button.on')].map((b) => b.dataset.id));
@@ -1857,9 +1922,18 @@ function dbAdd(k, p) {
 }
 
 // ---------- ВЕРСИЯ И ОБНОВЛЕНИЯ (GitHub Releases) ----------
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.26';
 const UPDATE_REPO = 'BaxmypkaVlad/iron-app';
 const CHANGELOG = {
+  '1.26': ['Конец отдыха сигналит только одно устройство: часы на руке — вибрируют часы, а телефон молчит. Часов нет, они сняты или не на связи — вибрирует телефон'],
+  '1.25': ['Оценка подхода прямо на часах: «легко», «норм» или «предел» во время отдыха. Подсказка веса учитывает её так же, как на телефоне'],
+  '1.24': ['Тренировка на часах Pixel Watch: начал на телефоне — продолжаешь на часах. Упражнение, вес и повторы, «Готово», отдых с вибрацией и «Продолжить» прямо на запястье', 'Подходы с часов сами появляются в телефоне, даже если он был заблокирован или далеко', 'Приложение для часов ставится отдельно: «Настройки → Часы»'],
+  '1.23': ['ИИ-тренер: приложение само отправляет отчёт за неделю в твой закрытый репозиторий, а в понедельник приходят советы: на что сделать упор, что изменить и что добавить', 'Когда советы готовы, они видны на главной, а в понедельник в 10:00 приходит уведомление', 'Подключается один раз: «Настройки» → «ИИ-тренер»'],
+  '1.22': ['Программа месяца: каждые 30 дней приложение предложит собрать новую комбинацию. Основные упражнения остаются, вспомогательные меняются на похожие', 'Собираешь вместе с приложением: отвечаешь, как прошёл месяц и на что сделать упор, и можешь поменять или вернуть любое упражнение', 'Задача на месяц на выбор: число тренировок, рекорды или вес в основном упражнении, прогресс виден на главной', 'После тренировки можно оценить новое упражнение 👍 или 👎. Если не понравилось, сразу предложу замену', 'Прошлую программу можно вернуть одной кнопкой'],
+  '1.21': ['«Назад» из упражнения возвращает на то же место списка, а не в начало. Так же в базе, прогрессе и календаре', 'Дополнительные упражнения: кнопка «＋ Добавить упражнение» прямо во время тренировки — из своих, из базы или новое', 'На следующей такой же тренировке приложение спросит, повторить ли то, что ты добавлял в прошлый раз', 'В календаре день с добавленным отмечен «+1», по нажатию видно, какие упражнения и подходы'],
+  '1.20.1': ['Кнопка «Назад» на телефоне с экранов «Цели», «Достижения», «Итог месяца», «Готовые программы» и «Собери микс» возвращает на предыдущий экран, а не на главную'],
+  '1.20': ['Цели: «жим 100 кг к марту» или вес тела — полоска прогресса и прогноз даты по твоему темпу («Прогресс» → «Цели»)', 'Достижения и серии недель без пропусков — 27 наград, новые показываются в итогах тренировки', 'Свой отдых для каждого упражнения: на тренировке «отдых … ✎» над подходами', 'Разминочные подходы: лесенка 40–60–80% к рабочему весу с раскладкой блинов', 'График по неделям на «Прогрессе»: тоннаж, рост силы и число тренировок', 'Фото прогресса тела рядом с замерами и сравнение «было / стало»', 'Настройки разбиты на группы, главная компактнее, кнопки больше не обрезаются, названия без капса'],
+  '1.19': ['Готовые программы: фулбади, верх/низ, тяни-толкай-ноги, сила, дома с гантелями — в одно касание вместе с расписанием', '«Собери микс»: выбираешь мышцы, инвентарь и время — приложение подбирает тренировку, менее нагруженные мышцы первыми', 'Экран техники: плавная анимация движения, пауза и скорость, схема работающих мышц, видео. Нажми на картинку упражнения', 'Свайп влево/вправо на тренировке — соседнее упражнение, свайп подхода влево — удалить', 'Кнопка «↻» повторяет прошлый подход в одно касание', 'Порядок упражнений в тренировке — перетаскиванием за ≡', 'Лёгкая вибрация на нажатия (выключается в настройках)'],
   '1.18.1': ['Самочувствие: выбор цифр сна и энергии больше не мерцает — окно не перерисовывается целиком'],
   '1.18': ['Оценка подхода: «легко / норм / на пределе» — подсказка веса учитывает, насколько было тяжело', 'Застой: если 3 тренировки нет роста, приложение предложит сменить схему или упражнение', 'Разгрузочная неделя: после 6 недель нагрузки или застоя — неделя на ~85% веса', 'Самочувствие перед тренировкой: сон и энергия; если всё плохо — облегчённый вариант', 'Нагрузка по мышцам за неделю и итог месяца — во вкладке «Прогресс»'],
   '1.17': ['Подходы можно исправить и в завершённой тренировке: «Прогресс» → тренировка → ✎ у упражнения', 'Рекорды и графики пересчитываются после правки', '1ПМ больше не раздувается: подходы больше 12 повторов считаются как 12 (формула на многоповторке врёт)'],
@@ -1902,10 +1976,10 @@ async function checkUpdate(manual) {
     if (info && info.ver && verCmp(info.ver, APP_VERSION) > 0) st.avail = info;
     S.set('upd', st);
     if (st.avail) { if (manual) updateModal(); else if ((location.hash || '#/') === '#/') renderHome(); }
-    else if (manual) alert(`У тебя последняя версия — ${APP_VERSION}.`);
+    else if (manual) tell('Обновлений нет', `У тебя последняя версия — ${APP_VERSION}.`);
     if ((location.hash || '') === '#/settings') renderSettings();
   } catch (e) {
-    if (manual) alert('Не удалось проверить обновление: ' + (e.message || 'нет интернета?'));
+    if (manual) tell('Не удалось проверить обновление', e.message || 'Похоже, нет интернета.');
   }
 }
 function updateModal() {
@@ -1922,7 +1996,7 @@ async function installUpdate() {
   toast('Проверяю последнюю версию…');
   try { await checkUpdate(false); } catch {}
   const u = updState().avail;
-  if (!u) { closeModal(); alert(`У тебя уже последняя версия — ${APP_VERSION}.`); return; }
+  if (!u) { closeModal(); tell('Обновлений нет', `У тебя уже последняя версия — ${APP_VERSION}.`); return; }
   // страховка: свежая копия данных в «Загрузки/IRON» перед обновлением
   if (window.Android && Android.saveFileB64) { try { saveFile(`IRON-перед-обновлением-${isoDay()}.json`, 'application/json', backupData(), true); } catch {} }
   openUrl(u.url); closeModal();
@@ -1946,45 +2020,60 @@ function autoCheckUpdate() {
 }
 
 // ---------- НАСТРОЙКИ ----------
+function setGrp(id) { const o = S.get('setOpen', {}); o[id] = !o[id]; S.set('setOpen', o); renderSettings(); }
 function renderSettings() {
-  const sc = sched(), st = settings(), ps = progs();
+  const sc = sched(), st = settings(), ps = progs(), open = S.get('setOpen', {});
   const opts = [...ps.map((p) => [p.id, p.name]), ['rest', 'Отдых'], ['analysis', 'Анализ']];
   const seg = (key, vals, fmt) => `<div class="seg">${vals.map((v) => `<button class="${st[key] === v ? 'on' : ''}" onclick='setSetting("${key}",${JSON.stringify(v)})'>${fmt ? fmt(v) : v}</button>`).join('')}</div>`;
+  const grp = (id, ic, title, sub, body) => `<div class="sgrp ${open[id] ? 'open' : ''}"><button class="sgrp-h" onclick="setGrp('${id}')"><span class="ic">${ic}</span><span class="mid"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev">›</span></button>${open[id] ? `<div class="sgrp-b">${body}</div>` : ''}</div>`;
   let used = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); used += k.length + (localStorage.getItem(k) || '').length; } } catch {}
+  const restF = (v) => (v < 120 ? v + ' с' : String(v / 60).replace('.', ',') + ' мин');
+  const schedSub = DOW.map((d, i) => sc[i] === 'rest' || sc[i] === 'analysis' ? '' : d).filter(Boolean).join(', ') || 'нет тренировок';
+  const upd = updState();
   view(`<div class="topbar"><div class="wordmark">НАСТРОЙКИ</div></div>
   <div class="pad" style="padding-top:4px">
-    <div class="lab">Расписание недели</div>
-    ${DOW.map((d, i) => `<div class="sched-row"><span class="d">${d}</span><select onchange="setSched(${i},this.value)">${opts.map(([v, l]) => `<option value="${v}" ${v === sc[i] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
-    <div class="lab">Напоминание в дни тренировок</div>
-    ${seg('remind', [true, false], (v) => (v ? 'Включено' : 'Выключено'))}
-    ${st.remind ? `<div class="field"><label>Время напоминания</label><input type="time" value="${esc(st.remindTime)}" onchange="setSetting('remindTime',this.value)"></div>` : ''}
-    ${NATIVE() ? '' : '<div class="faint" style="font-size:12px;margin-top:6px">Напоминания работают только в приложении на телефоне.</div>'}
-    ${NATIVE() ? `<div class="lab">Уведомления</div><div id="notifBox">${notifBoxHtml()}</div>` : ''}
-    <div class="lab">Таймер отдыха между подходами</div>${seg('rest', [60, 90, 120, 150, 180, 240], (v) => (v < 120 ? v + ' с' : String(v / 60).replace('.', ',') + ' мин'))}
-    <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
-    <div class="lab">Вибрация в конце отдыха</div>${seg('vibe', ['short', 'long'], (v) => (v === 'short' ? 'Короткая' : 'Длинная (если в кармане)'))}
-    <div class="lab">Пресс в конце тренировки</div>${seg('abs', [true, false], (v) => (v ? 'Напоминать' : 'Не напоминать'))}
-    <div class="lab">Самочувствие перед тренировкой</div>${seg('feel', [true, false], (v) => (v ? 'Спрашивать' : 'Не спрашивать'))}
-    <div class="lab">Советовать разгрузочную неделю</div>${seg('deloadTip', [true, false], (v) => (v ? 'Да' : 'Нет'))}
-    <div class="lab">Мотивация после тренировки</div>${seg('motiv', [true, false], (v) => (v ? 'Показывать' : 'Не показывать'))}
-    <div class="lab">Подходов в упражнении</div>${seg('sets', [2, 3, 4, 5])}
-    <div class="lab">Цель повторов (подсказка прибавки веса)</div>${seg('goal', [6, 8, 10, 12, 15])}
-    <div class="lab">Шаг веса (кнопки − / + и прибавка)</div>${seg('step', [1, 1.25, 2.5, 5], (v) => fmtW(v) + ' кг')}
-    <div class="lab">Разминка перед тренировкой</div>${seg('warmup', [true, false], (v) => (v ? 'Обязательна' : 'Не спрашивать'))}
-    <div class="lab">Автокопия в «Загрузки/IRON»</div>${seg('autoBackup', ['each', 'week', 'off'], (v) => ({ each: 'После каждой тренировки', week: 'Раз в неделю', off: 'Выключена' })[v])}
-    <div class="faint" style="font-size:12px;margin-top:6px">Последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не было'}</div>
-    <div class="lab">Версия и обновления</div>
-    <div class="note">Установлена версия <b>${APP_VERSION}</b>${updState().last ? `<br><span class="faint">Проверено: ${new Date(updState().last).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
-      ${updState().avail ? `<br><b class="acc">Доступна версия ${esc(updState().avail.ver)}</b>` : ''}</div>
-    <div class="gap8"></div>${updState().avail ? `<button class="btn btn-primary" onclick="updateModal()">Обновить до ${esc(updState().avail.ver)}</button>` : `<button class="btn btn-dark" onclick="checkUpdate(true)">Проверить обновление</button>`}
-    <div class="gap8"></div>${seg('autoUpd', [true, false], (v) => (v ? 'Проверять раз в день' : 'Только вручную'))}
-    <div class="lab">Журнал ошибок</div>${errBoxHtml()}
-    <div class="lab">Данные</div>
-    <div class="note">Все тренировки и веса хранятся только на этом телефоне, интернет не нужен. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают. Занято ≈ ${Math.round(used / 1024)} КБ.</div>
-    <div class="gap8"></div><button class="btn btn-dark" onclick="exportCSV()">Экспорт журнала в Excel</button>
-    <div class="gap8"></div><button class="btn btn-dark" onclick="backupExport()">Резервная копия сейчас</button>
-    <div class="gap8"></div><button class="btn btn-ghost" onclick="backupImport()">Восстановить из копии</button>
-    <div class="gap8"></div><button class="btn btn-danger btn-sm" onclick="resetAll()">Стереть всю историю</button>
+    ${coachSettingsRow()}
+    ${watchSettingsRow()}
+    ${grp('sched', '▦', 'Расписание и напоминания', `Тренировки: ${schedSub}${st.remind ? ' · напоминание в ' + esc(st.remindTime) : ''}`, `
+      ${DOW.map((d, i) => `<div class="sched-row"><span class="d">${d}</span><select onchange="setSched(${i},this.value)">${opts.map(([v, l]) => `<option value="${v}" ${v === sc[i] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`).join('')}
+      <div class="lab">Напоминание в дни тренировок</div>
+      ${seg('remind', [true, false], (v) => (v ? 'Включено' : 'Выключено'))}
+      ${st.remind ? `<div class="field"><label>Время напоминания</label><input type="time" value="${esc(st.remindTime)}" onchange="setSetting('remindTime',this.value)"></div>` : ''}
+      ${NATIVE() ? '' : '<div class="faint" style="font-size:12px;margin-top:6px">Напоминания работают только в приложении на телефоне.</div>'}
+      ${NATIVE() ? `<div class="lab">Уведомления</div><div id="notifBox">${notifBoxHtml()}</div>` : ''}`)}
+    ${grp('train', '⏱', 'Тренировка', `${st.sets} подхода · цель ${st.goal} повт. · шаг ${fmtW(st.step)} кг · отдых ${restF(st.rest)}`, `
+      <div class="lab" style="margin-top:4px">Таймер отдыха между подходами</div>${seg('rest', [60, 90, 120, 150, 180, 240], restF)}
+      <div class="faint" style="font-size:12px;margin-top:6px">Это значение по умолчанию. Для отдельного упражнения отдых меняется прямо на тренировке: «отдых … ✎» над подходами.</div>
+      <div class="lab">Подходов в упражнении</div>${seg('sets', [2, 3, 4, 5])}
+      <div class="lab">Цель повторов (подсказка прибавки веса)</div>${seg('goal', [6, 8, 10, 12, 15])}
+      <div class="lab">Шаг веса (кнопки − / + и прибавка)</div>${seg('step', [1, 1.25, 2.5, 5], (v) => fmtW(v) + ' кг')}
+      <div class="lab">Разминка перед тренировкой</div>${seg('warmup', [true, false], (v) => (v ? 'Обязательна' : 'Не спрашивать'))}
+      <div class="lab">Разминочные подходы к рабочему весу</div>${seg('warmSets', [true, false], (v) => (v ? 'Подсказывать' : 'Не показывать'))}
+      <div class="lab">Пресс в конце тренировки</div>${seg('abs', [true, false], (v) => (v ? 'Напоминать' : 'Не напоминать'))}
+      <div class="lab">Самочувствие перед тренировкой</div>${seg('feel', [true, false], (v) => (v ? 'Спрашивать' : 'Не спрашивать'))}
+      <div class="lab">Советовать разгрузочную неделю</div>${seg('deloadTip', [true, false], (v) => (v ? 'Да' : 'Нет'))}
+      <div class="lab">Мотивация после тренировки</div>${seg('motiv', [true, false], (v) => (v ? 'Показывать' : 'Не показывать'))}`)}
+    ${grp('vibe', '〰', 'Вибрация', `Конец отдыха: ${st.vibe === 'long' ? 'длинная' : 'короткая'} · отклик ${st.haptic === false ? 'выкл' : 'вкл'}`, `
+      <div class="lab" style="margin-top:4px">Вибрация в конце отдыха</div>${seg('vibe', ['short', 'long'], (v) => (v === 'short' ? 'Короткая' : 'Длинная (если в кармане)'))}
+      <div class="faint" style="font-size:12px;margin-top:6px">Если экран погашен — придёт уведомление с вибрацией, а пока идёт отдых, на заблокированном экране виден обратный отсчёт.</div>
+      <div class="lab">Отклик вибрацией на нажатия</div>${seg('haptic', [true, false], (v) => (v ? 'Включён' : 'Выключен'))}`)}
+    ${window.Motion ? grp('motion', '✦', 'Анимация', st.motion === 'off' ? 'Выключена' : 'Плавные переходы', `
+      <div class="lab" style="margin-top:4px">Переходы и эффекты</div>${seg('motion', ['full', 'off'], (v) => (v === 'full' ? 'Включены' : 'Выключены'))}`) : ''}
+    ${grp('data', '⛁', 'Данные и копии', `Занято ≈ ${Math.round(used / 1024)} КБ · последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : 'не было'}`, `
+      <div class="note" style="margin-top:4px">Все тренировки и веса хранятся на этом телефоне, интернет не нужен. Если подключён ИИ-тренер, отчёт за неделю уходит в твой закрытый репозиторий. При удалении приложения данные стираются — копии в «Загрузки/IRON» спасают.</div>
+      <div class="lab">Автокопия в «Загрузки/IRON»</div>${seg('autoBackup', ['each', 'week', 'off'], (v) => ({ each: 'После каждой тренировки', week: 'Раз в неделю', off: 'Выключена' })[v])}
+      <div class="faint" style="font-size:12px;margin-top:6px">Последняя копия: ${st.lastAuto ? new Date(st.lastAuto).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не было'}</div>
+      <div class="gap14"></div><button class="btn btn-dark" onclick="exportCSV()">Экспорт журнала в Excel</button>
+      <div class="gap8"></div><button class="btn btn-dark" onclick="backupExport()">Резервная копия сейчас</button>
+      <div class="gap8"></div><button class="btn btn-ghost" onclick="backupImport()">Восстановить из копии</button>
+      <div class="gap8"></div><button class="btn btn-danger btn-sm" onclick="resetAll()">Стереть всю историю</button>`)}
+    ${grp('upd', '⬆', 'Версия и обновления', `Версия ${APP_VERSION}${upd.avail ? ` · <b class="acc">доступна ${esc(upd.avail.ver)}</b>` : ''}`, `
+      <div class="note" style="margin-top:4px">Установлена версия <b>${APP_VERSION}</b>${upd.last ? `<br><span class="faint">Проверено: ${new Date(upd.last).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span>` : ''}
+        ${upd.avail ? `<br><b class="acc">Доступна версия ${esc(upd.avail.ver)}</b>` : ''}</div>
+      <div class="gap8"></div>${upd.avail ? `<button class="btn btn-primary" onclick="updateModal()">Обновить до ${esc(upd.avail.ver)}</button>` : `<button class="btn btn-dark" onclick="checkUpdate(true)">Проверить обновление</button>`}
+      <div class="gap8"></div>${seg('autoUpd', [true, false], (v) => (v ? 'Проверять раз в день' : 'Только вручную'))}
+      <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="showChangelog()">Что нового в этой версии</button>`)}
+    ${grp('err', '⚠', 'Журнал ошибок', S.get('errlog', []).length ? `Записей: ${S.get('errlog', []).length}` : 'Ошибок не было', errBoxHtml())}
     <div class="gap24"></div><div class="faint center" style="font-size:11px">IRON ${APP_VERSION} · по мотивам fitness_bot</div><div class="gap24"></div>
   </div>`);
 }
@@ -2017,7 +2106,7 @@ function showErrLog() {
     <div class="gap14"></div><button class="btn btn-primary" onclick="copyErrLog()">Скопировать отчёт</button>
     <div class="gap8"></div><button class="btn btn-ghost btn-sm" onclick="closeModal()">Закрыть</button>`);
 }
-function clearErrLog() { if (!confirm('Очистить журнал ошибок?')) return; S.del('errlog'); renderSettings(); }
+async function clearErrLog() { if (!(await ask('Очистить журнал ошибок?', '', { ok: 'Очистить' }))) return; S.del('errlog'); renderSettings(); }
 function notifStatus() {
   try { const s = String(Android.notifStatus()); return { n: /n=true/.test(s), e: /e=true/.test(s) }; } catch { return { n: true, e: true }; }
 }
@@ -2031,21 +2120,22 @@ function notifBoxHtml() {
 }
 function testVibro() {
   vibrate();
-  setTimeout(() => {
-    if (!confirm('Телефон сейчас завибрировал?\n\n«ОК» — да, «Отмена» — нет.')) {
-      alert('Вибрация выключена в настройках телефона.\n\nОткрой: Настройки → Звук и вибрация → Вибрация и тактильный отклик.\nВключи «Использовать вибрацию», а также «Вибрация будильника» и «Вибрация при уведомлениях».\n\nЕщё проверь: не стоит ли режим звука «Без звука» (кнопка громкости → значок колокольчика).');
+  setTimeout(async () => {
+    if (!(await ask('Телефон завибрировал?', '', { ok: 'Да', no: 'Нет' }))) {
+      tell('Вибрация выключена в настройках телефона', 'Открой: Настройки → Звук и вибрация → Вибрация и тактильный отклик.\nВключи «Использовать вибрацию», а также «Вибрация будильника» и «Вибрация при уведомлениях».\n\nЕщё проверь: не стоит ли режим звука «Без звука» (кнопка громкости → значок колокольчика).');
     } else toast('Вибрация работает');
   }, 2800);
 }
 function testNotif() {
   try { Android.notifyAt(2, String(Date.now() + 10000), 'IRON · проверка', 'Уведомления работают — таймер отдыха разбудит тебя'); } catch {}
-  alert('Через 10 секунд придёт уведомление с вибрацией.\n\nПогаси экран кнопкой питания прямо сейчас и подожди.');
+  tell('Сигнал через 10 секунд', 'Придёт уведомление с вибрацией. Погаси экран кнопкой питания прямо сейчас и подожди.');
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (location.hash || '') === '#/settings' && $('#notifBox')) $('#notifBox').innerHTML = notifBoxHtml(); });
 function setSched(i, v) { const sc = sched().slice(); sc[i] = v; S.set('schedule', sc); scheduleReminders(); toast('Расписание сохранено'); }
 function setSetting(k, v) {
   setSettings({ [k]: v });
   if (k === 'vibe') { syncVibe(); vibrate(); }
+  if (k === 'motion' && window.Motion) Motion.sync();
   if (k === 'remind' || k === 'remindTime') {
     if (k === 'remind' && v && window.Android && Android.askNotifications) { try { Android.askNotifications(); } catch {} }
     scheduleReminders();
@@ -2053,9 +2143,9 @@ function setSetting(k, v) {
   }
   renderSettings();
 }
-function resetAll() {
-  if (!confirm('Стереть всю историю тренировок? Упражнения, тренировки и настройки останутся.')) return;
-  if (!confirm('Точно? Это нельзя отменить.')) return;
+async function resetAll() {
+  if (!(await ask('Стереть всю историю?', 'Все записанные тренировки удалятся. Упражнения, программы и настройки останутся.', { ok: 'Стереть историю', bad: true }))) return;
+  if (!(await ask('Точно стереть?', `Тренировок в истории: ${hist().length}. Это нельзя отменить.`, { ok: 'Да, стереть навсегда', bad: true }))) return;
   S.set('workouts', []); S.del('active'); stopRest(); go('#/');
 }
 
@@ -2065,7 +2155,7 @@ function saveFile(name, mime, text, silent) {
   const u8 = new TextEncoder().encode(text);
   if (window.Android && Android.saveFileB64) {
     const res = Android.saveFileB64(name, mime, u8ToB64(u8));
-    if (!silent) alert(res === 'ok' ? 'Файл сохранён в «Загрузки/IRON»:\n' + name : 'Не удалось сохранить файл: ' + res);
+    if (!silent) { if (res === 'ok') tell('Файл сохранён', 'Папка «Загрузки/IRON»:\n' + name); else tell('Не удалось сохранить файл', String(res)); }
     return res === 'ok';
   }
   if (silent) return false;
@@ -2076,7 +2166,7 @@ function saveFile(name, mime, text, silent) {
 }
 function exportCSV() {
   const ws = hist().filter((w) => w.status === 'completed').sort((a, b) => (a.start < b.start ? -1 : 1));
-  if (!ws.length) { alert('Пока нечего экспортировать — заверши хотя бы одну тренировку.'); return; }
+  if (!ws.length) { tell('Пока нечего экспортировать', 'Заверши хотя бы одну тренировку.'); return; }
   const q = (v) => { const s = String(v ?? '').replace(/"/g, '""'); return /[";\n]/.test(s) ? `"${s}"` : s; };
   const c = (v) => String(v).replace('.', ',');
   const rows = [['Дата', 'День недели', 'Тренировка', 'Упражнение', 'Мышцы', 'Подход', 'Вес (кг)', 'Повторы', 'Макс за день (кг)', '1ПМ расчётный (кг)', 'Рекорд']];
@@ -2102,7 +2192,7 @@ function exportCSV() {
 }
 function backupData() {
   const o = {};
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(P) === 0 && k !== P + 'timer') o[k] = localStorage.getItem(k); }
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(P) === 0 && k !== P + 'timer' && k !== P + 'coachKey') o[k] = localStorage.getItem(k); }
   return JSON.stringify({ app: 'IRON', v: 2, saved: new Date().toISOString(), data: o });
 }
 function backupExport() {
@@ -2123,14 +2213,14 @@ function backupImport() {
   const inp = document.createElement('input'); inp.type = 'file';
   inp.onchange = () => {
     const f = inp.files && inp.files[0]; if (!f) return;
-    f.text().then((t) => {
-      let j; try { j = JSON.parse(t); } catch { alert('Это не файл резервной копии IRON'); return; }
+    f.text().then(async (t) => {
+      let j; try { j = JSON.parse(t); } catch { tell('Не тот файл', 'Это не резервная копия IRON.'); return; }
       const data = j && j.app === 'IRON' && j.data;
-      if (!data || !Object.keys(data).length) { alert('В файле нет данных IRON'); return; }
-      if (!confirm('Заменить все данные на телефоне данными из копии от ' + (j.saved ? new Date(j.saved).toLocaleString('ru-RU') : '?') + '?')) return;
-      Object.keys(localStorage).filter((k) => k.indexOf(P) === 0).forEach((k) => localStorage.removeItem(k));
+      if (!data || !Object.keys(data).length) { tell('Не тот файл', 'В нём нет данных IRON.'); return; }
+      if (!(await ask('Восстановить из копии?', `Копия от ${j.saved ? new Date(j.saved).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '?'}. Она заменит все данные в этом приложении.`, { ok: 'Восстановить', bad: true }))) return;
+      Object.keys(localStorage).filter((k) => k.indexOf(P) === 0 && k !== P + 'coachKey').forEach((k) => localStorage.removeItem(k));
       Object.entries(data).forEach(([k, v]) => { if (k.indexOf(P) === 0) localStorage.setItem(k, v); });
-      alert('Данные восстановлены'); location.hash = '#/'; location.reload();
+      try { sessionStorage.setItem('ironRestored', '1'); } catch {} location.hash = '#/'; location.reload();
     });
   };
   inp.click();
@@ -2179,33 +2269,68 @@ document.addEventListener('pointerdown', (e) => {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, stop));
 });
 // ---------- системная кнопка «Назад» (Android) ----------
+// история переходов: «Назад» возвращает туда, откуда пришёл (Прогресс → Цели → Назад = Прогресс)
+const _hist = [location.hash || '#/'];
+let _isBack = false; // последний переход — возврат на предыдущий экран
+const hPath = (h) => (h || '#/').split('?')[0];
+window.addEventListener('hashchange', () => {
+  const h = location.hash || '#/';
+  _isBack = _hist.length > 1 && _hist[_hist.length - 2] === h;
+  if (_isBack) { _hist.pop(); return; } // вернулись назад
+  if (_hist.length && hPath(_hist[_hist.length - 1]) === hPath(h) && h.includes('?')) { _hist[_hist.length - 1] = h; return; } // листание месяцев и фильтры
+  _hist.push(h); if (_hist.length > 30) _hist.shift();
+});
+// возврат — на то же место списка; после отрисовки, потому что база дорисовывает список отдельно
+function routeChange() {
+  const h = location.hash || '#/';
+  route();
+  if (_isBack && _lastView === h && _pos[h]) window.scrollTo(0, _pos[h]);
+}
+function goBack(fallback) {
+  const cur = location.hash || '#/';
+  const prev = _hist.length > 1 && _hist[_hist.length - 1] === cur ? _hist[_hist.length - 2] : null;
+  go(prev && !prev.startsWith('#/w') && !prev.startsWith('#/done') && prev !== cur ? prev : fallback);
+}
 window.__androidBack = function () {
+  if (askClose()) return;
   if (closeModal()) return;
   const h = location.hash || '#/';
   if (h.startsWith('#/ex/')) { const a = active(); go(a && a.cur != null ? '#/w/ex' : '#/progress'); return; }
   if (h.startsWith('#/lib/') && h.includes('?p=')) { go('#/prog/' + h.split('?p=')[1]); return; }
-  const map = [['#/w/ex', '#/w'], ['#/w/warm', '#/w'], ['#/w/abs', '#/w'], ['#/w', '#/'], ['#/done/', '#/'], ['#/h/', '#/progress'], ['#/body', '#/progress'], ['#/motiv', '#/progress'], ['#/lib/', '#/lib'], ['#/prog/', '#/lib']];
+  const map = [['#/w/ex', '#/w'], ['#/w/warm', '#/w'], ['#/w/abs', '#/w'], ['#/w', '#/'], ['#/done/', '#/'], ['#/h/', '#/progress'], ['#/body', '#/progress'], ['#/motiv', '#/progress'], ['#/goals', '#/progress'], ['#/ach', '#/progress'], ['#/month', '#/progress'], ['#/tpl', '#/lib'], ['#/lib/', '#/lib'], ['#/prog/', '#/lib']];
+  if (!h.startsWith('#/w') && !h.startsWith('#/done') && !h.startsWith('#/db') && !h.startsWith('#/lib/') && !h.startsWith('#/ex/') && h !== '#/') {
+    const t = map.find(([p]) => h === p || (p.endsWith('/') && h.startsWith(p)));
+    goBack(t ? t[1] : '#/'); return;
+  }
   if (h.startsWith('#/cal')) { go('#/'); return; }
   if (h.startsWith('#/db/')) { const q = h.split('?')[1]; go('#/db' + (q ? '?' + q : '')); return; }
   if (h.startsWith('#/db')) { const q = h.split('?')[1]; go(q && q.startsWith('p=') ? '#/prog/' + q.slice(2) : '#/lib'); return; }
   for (const [p, to] of map) if (h === p || (p.endsWith('/') && h.startsWith(p))) { go(to); return; }
+  // остальные экраны: туда же, куда ведёт стрелка «←» в шапке
+  const arrow = document.querySelector('#view .wk-top .ic-btn');
+  if (arrow && h !== '#/') { arrow.click(); return; }
   if (h !== '#/' && h !== '#' && h !== '') { go('#/'); return; }
   if (window.Android) Android.exit();
 };
 
 // ---------- старт ----------
-migrate();
-whatsNew();
-autoCheckUpdate();
-window.addEventListener('hashchange', route);
-route();
-tick();
-scheduleReminders();
-syncVibe();
-autoBackup(false);
-(function resume() {
-  const a = active(); const h = location.hash || '#/';
-  if (a && openIdx(a) >= 0 && a.warm >= 2 && h !== '#/w/ex') { resumeWorkout(); toast('Продолжаем: ' + a.list[openIdx(a)].name); }
-  else if (a && !h.startsWith('#/w')) toast('Есть незавершённая тренировка — она на главном экране');
-  const t = S.get('timer', null); if (t && t.end > Date.now()) nativeTimer(t);
-})();
+// запуск после загрузки всех скриптов (plus.js, more.js добавляют свои экраны)
+document.addEventListener('DOMContentLoaded', () => {
+  migrate();
+  whatsNew();
+  autoCheckUpdate();
+  window.addEventListener('hashchange', routeChange);
+  $('#nav').addEventListener('click', () => { for (const k in _pos) delete _pos[k]; }); // вкладка снизу открывается с начала
+  route();
+  tick();
+  scheduleReminders();
+  syncVibe();
+  autoBackup(false);
+  try { if (sessionStorage.getItem('ironRestored')) { sessionStorage.removeItem('ironRestored'); tell('Данные восстановлены', `Тренировок в истории: ${hist().filter((w) => w.status === 'completed').length}.`); } } catch {}
+  (function resume() {
+    const a = active(); const h = location.hash || '#/';
+    if (a && openIdx(a) >= 0 && a.warm >= 2 && h !== '#/w/ex') { resumeWorkout(); toast('Продолжаем: ' + a.list[openIdx(a)].name); }
+    else if (a && !h.startsWith('#/w')) toast('Есть незавершённая тренировка — она на главном экране');
+    const t = S.get('timer', null); if (t && t.end > Date.now()) nativeTimer(t);
+  })();
+});
